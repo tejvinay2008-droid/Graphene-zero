@@ -5,7 +5,9 @@ from genuine screenshots in ./images/ into ./docs/screenshots/cards/.
 
 from __future__ import annotations
 
+import math
 import os
+import random
 from pathlib import Path
 from typing import Tuple
 
@@ -19,14 +21,18 @@ OUTPUT_DIR = ROOT_DIR / "docs" / "screenshots" / "cards"
 CARD_W = 1080
 CARD_H = 1520
 
-TOP_BG = (203, 224, 239)     # #CBE0EF
-BOTTOM_BG = (238, 245, 250)  # #EEF5FA
-HEADLINE_COLOR = (20, 23, 26, 255)   # #14171A
-SUBTITLE_COLOR = (71, 84, 103, 255)  # #475467
+TOP_BG = (46, 56, 65)        # #2E3841 dark slate top
+UPPER_MID_BG = (40, 49, 58)  # #28313A slate mid
+LOWER_MID_BG = (26, 30, 35)  # #1A1E23 deep slate-charcoal
+BOTTOM_BG = (17, 20, 25)     # #111419 deep charcoal bottom
+WARM_GLOW_COLOR = (74, 67, 59)  # #4A433B subtle warm center glow
 
-PHONE_BODY_COLOR = (22, 24, 29, 255)      # #16181D
-PHONE_RIM_COLOR = (62, 68, 80, 220)
-PHONE_INNER_RIM = (10, 11, 14, 255)
+HEADLINE_COLOR = (243, 246, 250, 255)  # #F3F6FA crisp off-white
+SUBTITLE_COLOR = (184, 194, 204, 255)  # #B8C2CC soft muted slate
+
+PHONE_BODY_COLOR = (17, 20, 24, 255)       # #111418 dark chassis
+PHONE_RIM_COLOR = (156, 170, 186, 115)     # subtle metallic rim
+PHONE_INNER_RIM = (34, 39, 46, 255)
 
 CARDS_SPEC = [
     (
@@ -154,16 +160,52 @@ def load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
+def _lerp_rgb(a: Tuple[int, int, int], b: Tuple[int, int, int], t: float) -> Tuple[float, float, float]:
+    return (
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    )
+
+
 def build_gradient_backdrop(width: int, height: int) -> Image.Image:
-    strip = Image.new("RGBA", (1, height))
-    px = strip.load()
-    for y in range(height):
-        t = y / max(1, height - 1)
-        r = int(round(TOP_BG[0] + (BOTTOM_BG[0] - TOP_BG[0]) * t))
-        g = int(round(TOP_BG[1] + (BOTTOM_BG[1] - TOP_BG[1]) * t))
-        b = int(round(TOP_BG[2] + (BOTTOM_BG[2] - TOP_BG[2]) * t))
-        px[0, y] = (r, g, b, 255)
-    return strip.resize((width, height), Image.Resampling.BILINEAR)
+    # Render smooth slate-to-charcoal base + warm central glow on compact grid, then bicubic-upscale & micro-dither
+    grid_w, grid_h = 270, 380
+    img = Image.new("RGBA", (grid_w, grid_h))
+    px = img.load()
+    cx = grid_w * 0.50
+    cy = grid_h * 0.46
+    rx = grid_w * 0.48
+    ry = grid_h * 0.34
+    rng = random.Random(42)
+
+    for y in range(grid_h):
+        ty = y / max(1, grid_h - 1)
+        if ty < 0.32:
+            base = _lerp_rgb(TOP_BG, UPPER_MID_BG, ty / 0.32)
+        elif ty < 0.72:
+            base = _lerp_rgb(UPPER_MID_BG, LOWER_MID_BG, (ty - 0.32) / 0.40)
+        else:
+            base = _lerp_rgb(LOWER_MID_BG, BOTTOM_BG, (ty - 0.72) / 0.28)
+
+        for x in range(grid_w):
+            dx = (x - cx) / rx
+            dy = (y - cy) / ry
+            d2 = dx * dx + dy * dy
+            glow = math.exp(-d2 * 1.45) * 0.68
+            r = base[0] * (1.0 - glow) + WARM_GLOW_COLOR[0] * glow
+            g = base[1] * (1.0 - glow) + WARM_GLOW_COLOR[1] * glow
+            b = base[2] * (1.0 - glow) + WARM_GLOW_COLOR[2] * glow
+            dither = rng.uniform(-0.6, 0.6)
+            px[x, y] = (
+                max(0, min(255, int(round(r + dither)))),
+                max(0, min(255, int(round(g + dither)))),
+                max(0, min(255, int(round(b + dither)))),
+                255,
+            )
+
+    smooth = img.resize((width, height), Image.Resampling.BICUBIC)
+    return smooth.filter(ImageFilter.GaussianBlur(radius=4))
 
 
 def rounded_mask(size: Tuple[int, int], radius: int, scale: int = 4) -> Image.Image:
@@ -246,11 +288,11 @@ def render_card(
     shadow_layer = Image.new("RGBA", (CARD_W, CARD_H), (0, 0, 0, 0))
     s_draw = ImageDraw.Draw(shadow_layer)
     s_draw.rounded_rectangle(
-        (frame_x - 4, frame_y + 18, frame_x + frame_w + 4, frame_y + frame_h + 26),
-        radius=outer_radius + 4,
-        fill=(18, 28, 42, 72),
+        (frame_x - 6, frame_y + 20, frame_x + frame_w + 6, frame_y + frame_h + 28),
+        radius=outer_radius + 6,
+        fill=(0, 0, 0, 140),
     )
-    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=24))
+    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=28))
     card = Image.alpha_composite(card, shadow_layer)
 
     # Outer smartphone chassis + rim highlight

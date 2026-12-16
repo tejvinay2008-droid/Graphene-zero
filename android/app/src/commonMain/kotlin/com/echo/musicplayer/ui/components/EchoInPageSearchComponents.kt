@@ -244,7 +244,8 @@ class EchoOnlineActionState(
     private val onOpenNowPlaying: () -> Unit,
     val downloadsByDownloadId: Map<String, DownloadedTrackRecord>,
     val resolvingTrackId: String?,
-    private val isPlaybackBusy: Boolean
+    private val isPlaybackBusy: Boolean,
+    private val onDismissKeyboard: (() -> Unit)? = null
 ) {
     var selectedDetailsTrack by mutableStateOf<OnlineTrack?>(null)
     var selectedMoreTrack by mutableStateOf<Track?>(null)
@@ -261,6 +262,7 @@ class EchoOnlineActionState(
         isPlaybackBusy && resolvingTrackId == trackId
 
     fun playOnline(track: OnlineTrack, queue: List<OnlineTrack>, forceVideo: Boolean = false) {
+        onDismissKeyboard?.invoke()
         if (!track.isFullTrackStreamAllowed) {
             PlatformStorage.showToast("Full-track streaming is unavailable for this track")
             return
@@ -286,6 +288,7 @@ class EchoOnlineActionState(
     }
 
     fun watchAsVideo(track: OnlineTrack, queue: List<OnlineTrack>) {
+        onDismissKeyboard?.invoke()
         if (!track.isFullTrackStreamAllowed) {
             PlatformStorage.showToast("Full-track streaming is unavailable for this track")
             return
@@ -305,10 +308,12 @@ class EchoOnlineActionState(
     }
 
     fun openPlayerFromMenu() {
+        onDismissKeyboard?.invoke()
         onOpenNowPlaying()
     }
 
     fun triggerDownload(track: OnlineTrack) {
+        onDismissKeyboard?.invoke()
         val mgr = GrapheneServices.musicDownloadManager ?: return
         if (!track.isDownloadAuthorized) {
             PlatformStorage.showToast("Stream Only — downloads unavailable (${track.licenseLabel})")
@@ -340,6 +345,7 @@ class EchoOnlineActionState(
     }
 
     fun openDetailsOrMore(track: OnlineTrack, queue: List<OnlineTrack>) {
+        onDismissKeyboard?.invoke()
         allDetailQueueTracks = queue
         selectedDetailsTrack = track
     }
@@ -348,9 +354,16 @@ class EchoOnlineActionState(
 @Composable
 fun rememberEchoOnlineActionState(
     onOpenNowPlaying: () -> Unit,
-    repository: MusicRepository = MusicRepository.instance
+    repository: MusicRepository = MusicRepository.instance,
+    onDismissKeyboard: (() -> Unit)? = null
 ): EchoOnlineActionState {
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissAction: () -> Unit = onDismissKeyboard ?: {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
     val servicesReady by GrapheneServices.servicesReady.collectAsState()
     val downloadMgr = remember(servicesReady) { GrapheneServices.musicDownloadManager }
     val playbackController = remember(servicesReady) { GrapheneServices.activePlaybackController() }
@@ -361,14 +374,15 @@ fun rememberEchoOnlineActionState(
     val isBusy = playbackUiState.isResolvingStream || playbackUiState.isBuffering
     val resolvingId = playbackUiState.currentTrack?.id
 
-    return remember(scope, repository, onOpenNowPlaying, downloadsMap, resolvingId, isBusy) {
+    return remember(scope, repository, onOpenNowPlaying, downloadsMap, resolvingId, isBusy, dismissAction) {
         EchoOnlineActionState(
             coroutineScope = scope,
             repository = repository,
             onOpenNowPlaying = onOpenNowPlaying,
             downloadsByDownloadId = downloadsMap,
             resolvingTrackId = resolvingId,
-            isPlaybackBusy = isBusy
+            isPlaybackBusy = isBusy,
+            onDismissKeyboard = dismissAction
         )
     }
 }

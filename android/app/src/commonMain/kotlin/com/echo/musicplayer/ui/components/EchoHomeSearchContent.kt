@@ -273,6 +273,7 @@ fun EchoHomeSearchContent(
                                             .background(glassSurface.resolveSurfaceColor(EchoSurface))
                                             .border(1.dp, glassSurface.resolveBorderColor(EchoBorder.copy(alpha = 0.35f)), RoundedCornerShape(14.dp.sdp))
                                             .clickable {
+                                                dismissKeyboard()
                                                 searchController.openContextTracks(
                                                     title = artist.name,
                                                     subtitle = "Artist • ${artist.provider.displayName}",
@@ -351,6 +352,7 @@ fun EchoHomeSearchContent(
                                             .background(glassSurface.resolveSurfaceColor(EchoSurface))
                                             .border(1.dp, glassSurface.resolveBorderColor(EchoBorder.copy(alpha = 0.35f)), RoundedCornerShape(14.dp.sdp))
                                             .clickable {
+                                                dismissKeyboard()
                                                 searchController.openContextTracks(
                                                     title = album.title,
                                                     subtitle = album.artistName,
@@ -418,6 +420,7 @@ fun EchoHomeSearchContent(
                                         playlist = model,
                                         artworkUrl = pl.artworkUrl.orEmpty(),
                                         onClick = {
+                                            dismissKeyboard()
                                             searchController.openContextTracks(
                                                 title = pl.title,
                                                 subtitle = pl.creatorName ?: pl.provider.displayName,

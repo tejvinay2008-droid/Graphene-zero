@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -220,11 +221,6 @@ fun SearchScreen(
     }
 
     val scope = rememberCoroutineScope()
-    val playlistActionState = rememberEchoOnlineActionState(
-        onOpenNowPlaying = onOpenNowPlaying,
-        repository = repository
-    )
-
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -232,6 +228,12 @@ fun SearchScreen(
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
+    val playlistActionState = rememberEchoOnlineActionState(
+        onOpenNowPlaying = onOpenNowPlaying,
+        repository = repository,
+        onDismissKeyboard = dismissKeyboard
+    )
+    var hasRequestedInitialFocus by rememberSaveable { mutableStateOf(false) }
     val submitSearch: (String) -> Unit = { raw ->
         val trimmedInput = raw.trim()
         dismissKeyboard()
@@ -247,7 +249,8 @@ fun SearchScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (initialQuery.isBlank()) {
+        if (initialQuery.isBlank() && searchQuery.isEmpty() && !hasRequestedInitialFocus) {
+            hasRequestedInitialFocus = true
             kotlinx.coroutines.yield()
             delay(60)
             searchFocusRequester.requestFocus()
@@ -735,6 +738,7 @@ fun SearchScreen(
                                             .background(EchoSurface)
                                             .border(1.dp, EchoBorder.copy(alpha = 0.35f), RoundedCornerShape(14.dp.sdp))
                                             .clickable {
+                                                dismissKeyboard()
                                                 val domain = Artist(
                                                     id = onlineArtist.id,
                                                     name = onlineArtist.name,
@@ -788,6 +792,7 @@ fun SearchScreen(
                                                 .clip(RoundedCornerShape(12.dp.sdp))
                                                 .background(if (isFollowed) EchoSurfaceVariant else EchoTextPrimary)
                                                 .clickable {
+                                                    dismissKeyboard()
                                                     val domain = Artist(
                                                         id = onlineArtist.id,
                                                         name = onlineArtist.name,
@@ -837,6 +842,7 @@ fun SearchScreen(
                                         ),
                                         artworkUrl = onlinePlaylistArtById[onlinePlaylist.id].orEmpty(),
                                         onClick = {
+                                            dismissKeyboard()
                                             openedContextTitle = onlinePlaylist.title
                                             openedContextSubtitle = onlinePlaylist.description.ifBlank { "Online Playlist" }
                                             openedContextTracks = emptyList()
@@ -889,6 +895,7 @@ fun SearchScreen(
                                             .background(EchoSurface)
                                             .border(1.dp, EchoBorder.copy(alpha = 0.35f), RoundedCornerShape(14.dp.sdp))
                                             .clickable {
+                                                dismissKeyboard()
                                                 openedContextTitle = onlineAlbum.title
                                                 openedContextSubtitle = buildString {
                                                     if (onlineAlbum.artist.isNotBlank()) append(onlineAlbum.artist)
@@ -1002,6 +1009,7 @@ fun SearchScreen(
                                         downloadRecord = dlRecord,
                                         showDivider = index < visibleTracks.lastIndex,
                                         onClick = {
+                                            dismissKeyboard()
                                             if (providerTrack != null) {
                                                 if (!providerTrack.isFullTrackStreamAllowed) {
                                                     PlatformStorage.showToast("Full-track streaming is unavailable for this track")
@@ -1035,6 +1043,7 @@ fun SearchScreen(
                                         },
                                         onWatchVideoClick = if (providerTrack != null && providerTrack.isFullTrackStreamAllowed) {
                                             {
+                                                dismissKeyboard()
                                                 val videoTrack = providerTrack.copy(
                                                     isVideo = true,
                                                     streamUrl = com.echo.musicplayer.music.playback.buildGrapheneStreamUri(
@@ -1052,6 +1061,7 @@ fun SearchScreen(
                                             }
                                         } else null,
                                         onDownloadAction = {
+                                            dismissKeyboard()
                                             val trackTarget = providerTrack ?: return@OnlineSongRow
                                             val mgr = musicDownloadManager ?: return@OnlineSongRow
                                             if (!trackTarget.isDownloadAuthorized) {
@@ -1083,6 +1093,7 @@ fun SearchScreen(
                                             }
                                         },
                                         onMoreClick = {
+                                            dismissKeyboard()
                                             if (providerTrack != null) {
                                                 selectedDetailsOnlineTrack = providerTrack
                                             } else {
@@ -1134,6 +1145,7 @@ fun SearchScreen(
                 track = detailTrack,
                 downloadRecord = dlRecord,
                 onPlay = {
+                    dismissKeyboard()
                     if (detailTrack.isFullTrackStreamAllowed) {
                         playbackController.playOnlineTrack(detailTrack, providerTracks.ifEmpty { listOf(detailTrack) })
                         onOpenNowPlaying()
@@ -1196,6 +1208,7 @@ fun SearchScreen(
                     selectedMoreOnlineTrack = null
                 },
                 onPlayNext = {
+                    dismissKeyboard()
                     val online = selectedMoreOnlineTrack
                     if (online != null) {
                         if (online.isFullTrackStreamAllowed) {
@@ -1385,6 +1398,12 @@ internal fun OnlineSongRow(
     onMoreClick: () -> Unit,
     onWatchVideoClick: (() -> Unit)? = null
 ) {
+    val rowFocusManager = LocalFocusManager.current
+    val rowKeyboardController = LocalSoftwareKeyboardController.current
+    val dismissRowKeyboard: () -> Unit = {
+        rowFocusManager.clearFocus(force = true)
+        rowKeyboardController?.hide()
+    }
     var cachedCoverPath by remember(track.id) {
         mutableStateOf(PlatformStorage.getCachedSongCoverPath(track.id, ""))
     }
@@ -1426,7 +1445,10 @@ internal fun OnlineSongRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(if (isPlaying) EchoSurfaceVariant else Color.Transparent)
-                .clickable { onClick() }
+                .clickable {
+                    dismissRowKeyboard()
+                    onClick()
+                }
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
