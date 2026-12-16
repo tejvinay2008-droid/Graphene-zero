@@ -1,0 +1,8 @@
+<resources>
+    <string name="nav_directory">Directory</string>
+    <string name="nav_now_playing">Now Playing</string>
+    <string name="nav_lyrics">Lyrics</string>
+    <string name="nav_history">History</string>
+    <string name="nav_artists">Artists</string>
+    <string name="nav_home">Home</string>
+</resources>

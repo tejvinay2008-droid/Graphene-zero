@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a crash, playback/UI issue, or regression in Graphene Zero
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve **Graphene Zero** (`com.echo.musicplayer.zero`)! Please provide accurate environment and reproduction steps below.
+  - type: input
+    id: app_version
+    attributes:
+      label: App Version / Commit
+      description: e.g., v0.1.0 (zeroDebug)
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android Version
+      description: Device model, Android version (API 26–35), and screen resolution
+      placeholder: Nothing Phone (2a) Plus, Android 15
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Audio / Video Playback (Media3)
+        - Spatial / Surround / Lossless DSP & Equalizer
+        - Offline Library / MediaStore Scanner
+        - Online Search / Stream Resolution
+        - Downloads / SAF Storage
+        - UI / Themes / Navigation / Scaling
+        - Backup / Playlist Import
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Graphene Zero
+        2. Tap '...'
+        3. Observe error
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what happened and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logcat / Stack Trace (Optional)
+      render: text
+      description: Strip any personal tokens, cookies, or private file paths before pasting.

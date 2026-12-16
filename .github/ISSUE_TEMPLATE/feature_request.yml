@@ -1,0 +1,30 @@
+name: Feature Request
+description: Propose an improvement or new capability for Graphene Zero
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share clear ideas that align with Graphene Zero's offline-first, zero-telemetry architecture.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: What limitation or workflow could Graphene Zero improve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Design / Behavior
+      description: Describe the expected UI, Media3/Room behavior, or Settings controls.
+    validations:
+      required: true
+  - type: checkboxes
+    id: compatibility
+    attributes:
+      label: Design Alignment Checklist
+      options:
+        - label: Compatible with `commonMain` / `androidMain` KMP boundaries
+        - label: Follows the clean-room Apache-2.0 rule (no GPL-3.0 code or proprietary assets)

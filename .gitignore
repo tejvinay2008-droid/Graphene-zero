@@ -1,0 +1,96 @@
+# ==============================
+# Dependencies
+# ==============================
+node_modules/
+**/node_modules/
+
+# ==============================
+# Build outputs
+# ==============================
+build/
+**/build/
+dist/
+**/dist/
+
+# ==============================
+# Gradle caches
+# ==============================
+.gradle/
+**/.gradle/
+
+# ==============================
+# Kotlin generated files
+# ==============================
+.kotlin/
+**/.kotlin/
+default/
+
+# ==============================
+# Flutter generated files
+# ==============================
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+
+# ==============================
+# Android local & env config
+# ==============================
+local.properties
+**/local.properties
+.env
+.env.*
+*.local
+
+# ==============================
+# IDE files
+# ==============================
+.idea/
+.vscode/
+*.iml
+
+# ==============================
+# Logs, databases, backups & temp
+# ==============================
+*.log
+*.tmp
+*.bak
+*.old
+*backup*.json
+*.db
+*.db-shm
+*.db-wal
+captures/
+.DS_Store
+Thumbs.db
+screen*.png
+test_views_cover.jpg
+
+# ==============================
+# Keystores & signing secrets
+# ==============================
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.key
+*.pem
+keystore.properties
+
+# ==============================
+# OS files & shortcuts
+# ==============================
+Desktop.ini
+*.lnk
+
+# ==============================
+# Compiled files
+# ==============================
+*.class
+*.apk
+*.aab
+
+# ==============================
+# Raw device screenshots (cards in docs/screenshots/cards/ are committed)
+# ==============================
+images/

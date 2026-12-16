@@ -1,0 +1,47 @@
+Graphene Zero (ECHO Music Player)
+Copyright 2026 Graphene Zero / ECHO Project Contributors
+
+This product includes software developed by third-party open-source contributors,
+each licensed under its respective license terms:
+
+1. Android Jetpack / AndroidX Libraries (Apache License 2.0)
+   - androidx.activity:activity-compose (1.9.3), activity-ktx
+   - androidx.core:core-ktx (1.15.0)
+   - androidx.media3:media3-exoplayer, media3-session, media3-common, media3-ui (1.5.0)
+   - androidx.room:room-runtime, room-ktx (2.6.1)
+   - androidx.work:work-runtime-ktx (2.10.0)
+   - androidx.lifecycle, androidx.collection, androidx.sqlite, androidx.annotation,
+     androidx.exifinterface, androidx.media, androidx.profileinstaller
+   Copyright The Android Open Source Project
+
+2. JetBrains Kotlin & Compose Multiplatform (Apache License 2.0)
+   - org.jetbrains.kotlin:kotlin-stdlib (2.0.21)
+   - org.jetbrains.kotlinx:kotlinx-coroutines-core / kotlinx-coroutines-android (1.8.0)
+   - org.jetbrains.kotlinx:kotlinx-serialization-json (1.7.3)
+   - org.jetbrains.kotlinx:atomicfu (0.23.2)
+   - org.jetbrains.compose.* (1.7.1) & androidx.compose.* (1.7.5) & material3 (1.3.1)
+   - org.jetbrains.androidx.lifecycle:* (2.8.4)
+   - org.jetbrains:annotations (23.0.0)
+   Copyright JetBrains s.r.o. and contributors
+
+3. Square Open Source Networking Libraries (Apache License 2.0)
+   - com.squareup.okhttp3:okhttp (4.12.0)
+   - com.squareup.okio:okio (3.6.0)
+   - com.squareup.retrofit2:retrofit (2.11.0)
+   - com.squareup.retrofit2:converter-kotlinx-serialization (2.11.0)
+   Copyright Square, Inc.
+
+4. Google Guava (Apache License 2.0)
+   - com.google.guava:guava (33.3.1-android), failureaccess (1.0.2), listenablefuture
+   Copyright The Guava Authors
+
+5. Android Core Library Desugaring (GPL-2.0-only WITH Classpath-exception-2.0)
+   - com.android.tools:desugar_jdk_libs (2.1.4)
+   Licensed under the GNU General Public License, version 2, with the
+   Classpath Exception (explicitly permitting linking/bundling into
+   Apache-2.0 or proprietary applications without copyleft propagation).
+
+6. Bundled Noto Sans Fonts (SIL Open Font License 1.1)
+   - NotoSans.ttf, NotoSansArabic.ttf, NotoSansDevanagari.ttf, NotoSansJP.ttf,
+     NotoSansKR.ttf, NotoSansSC.ttf, NotoSansTamil.ttf, NotoSansTelugu.ttf
+   Copyright Google LLC
