@@ -40,6 +40,7 @@ local.properties
 **/local.properties
 .env
 .env.*
+!.env.example
 *.local
 
 # ==============================

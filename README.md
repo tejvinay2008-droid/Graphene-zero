@@ -189,12 +189,20 @@ All **17** cards below showcase genuine screenshots from **Graphene Zero** (`com
 * Android Studio Ladybug / Meerkat+ or command-line Gradle (`8.11.1` wrapper included)
 
 ### Optional Local Configuration (`android/local.properties`)
-Ensure `android/local.properties` points to your SDK (`sdk.dir=...`). Never commit `local.properties` to Git.
+Copy [`android/local.properties.example`](android/local.properties.example) to `android/local.properties` and point `sdk.dir` to your Android SDK. Never commit `local.properties` to Git.
 ```properties
 sdk.dir=/path/to/Android/Sdk
+# Optional: BotGuard WebPO attestation keys for YouTube Music InnerTube playback
+WAA_API_KEY=
+WAA_REQUEST_KEY=
 # Optional: enable Jamendo Creative Commons catalog search
 JAMENDO_CLIENT_ID=your_jamendo_client_id
+# Optional: self-hosted stream resolver companion URL
+STREAM_RESOLVER_BASE_URL=
 ```
+
+### Release Signing (`android/keystore.properties`)
+To produce signed release APKs/AABs, copy [`android/keystore.properties.example`](android/keystore.properties.example) to `android/keystore.properties` (gitignored) and provide your keystore details (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). If `keystore.properties` is omitted or incomplete, Gradle still configures and builds unsigned release artifacts cleanly.
 
 ### Build Commands
 From Windows PowerShell:

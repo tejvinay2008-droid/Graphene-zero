@@ -11,7 +11,7 @@ This directory stores authentic screenshots captured directly from **Graphene Ze
 Connect your phone (e.g., Nothing Phone (2a) Plus, `1080 × 2412`) with USB Debugging enabled, launch **Graphene Zero**, navigate to each screen below, and capture directly to the exact filename:
 
 ```powershell
-cd "C:\Users\ykasi\Downloads\MUSIC - Copy - Copy\docs\screenshots"
+cd "<repo-root>\docs\screenshots"
 adb devices
 
 # Capture whichever screen is currently open on your phone:
@@ -28,7 +28,7 @@ adb exec-out screencap -p > 09_settings_themes.png
 
 ## Option B: On-Device Screenshots + USB Copy
 
-Take normal screenshots on Android (`Power + Volume Down`), copy them to `C:\Users\ykasi\Downloads\MUSIC - Copy - Copy\docs\screenshots\`, and rename each file to match the table below.
+Take normal screenshots on Android (`Power + Volume Down`), copy them to `<repo-root>\docs\screenshots\`, and rename each file to match the table below.
 
 ---
 
@@ -53,7 +53,7 @@ Take normal screenshots on Android (`Power + Volume Down`), copy them to `C:\Use
 After dropping all 9 PNG files into `docs/screenshots/`:
 
 ```powershell
-cd "C:\Users\ykasi\Downloads\MUSIC - Copy - Copy"
+cd "<repo-root>"
 git add docs/screenshots/*.png README.md docs/screenshots/README.md
 git status --short
 git commit -m "docs: add Graphene Zero app screenshots and visual tutorial"

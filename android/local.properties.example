@@ -1,0 +1,12 @@
+# Copy this file to android/local.properties (ignored by Git) and fill in your local values.
+sdk.dir=/path/to/Android/Sdk
+
+# Optional: BotGuard WebPO attestation keys for YouTube Music InnerTube playback
+WAA_API_KEY=
+WAA_REQUEST_KEY=
+
+# Optional: Jamendo Creative Commons catalog search
+JAMENDO_CLIENT_ID=
+
+# Optional: Self-hosted stream resolver base URL override
+STREAM_RESOLVER_BASE_URL=
