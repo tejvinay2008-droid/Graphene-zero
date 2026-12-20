@@ -346,10 +346,12 @@ fun SearchScreen(
 
     val adaptive = LocalEchoAdaptiveMetrics.current
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(echoScreenBackgroundColor())
+        modifier = modifier.fillMaxSize()
     ) {
+        com.echo.musicplayer.ui.components.EchoSearchFrostBlurBackdrop(
+            currentTrack = currentTrack,
+            modifier = Modifier.matchParentSize()
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()

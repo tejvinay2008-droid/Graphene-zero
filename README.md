@@ -4,7 +4,7 @@
 
 # Graphene Zero
 
-**An offline-first, dual-mode Audio & Video music player built with Kotlin Multiplatform, Compose Multiplatform, and AndroidX Media3.**
+**An online-first, dual-mode Audio & Video music player built with Kotlin Multiplatform, Compose Multiplatform, and AndroidX Media3.**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(API%2026--35)-3DDC84?style=flat-square&logo=android&logoColor=white)](android/app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](android/build.gradle.kts)
@@ -22,10 +22,11 @@ Co-installable package ID: `com.echo.musicplayer.zero` • Clean-room architectu
 
 ## Overview & Key Differentiators
 
-**Graphene Zero** (`com.echo.musicplayer.zero`) is a clean-room Android music player engineered around high-contrast dark aesthetics (`#4C4B4D` charcoal canvas, `#2D2328` elevated cards, `#ADA5A9` / `#FFFFFF` accents, and `#EFEEED` light theme support), smooth 90Hz/120Hz Compose navigation, and genuine user ownership over local audio libraries.
+**Graphene Zero** (`com.echo.musicplayer.zero`) is an online-first, clean-room Android music player built for instant audio and video streaming, scoped online catalog discovery, and playlist importing—paired with high-contrast dark aesthetics (`#4C4B4D` charcoal canvas, `#2D2328` elevated cards, `#ADA5A9` / `#FFFFFF` accents, `#EFEEED` light theme), smooth 90Hz/120Hz Compose navigation, and full local/SAF offline library ownership.
 
 Key engineering highlights:
-* **Offline-First Ownership:** Unified `MediaStore` scanner (`READ_MEDIA_AUDIO` / legacy `READ_EXTERNAL_STORAGE`), Storage Access Framework (SAF) folder downloads, offline-capable `Room` persistence (`GrapheneDatabase` v6), and full JSON library backups.
+* **Online-First Streaming & Discovery:** Live scoped search (`Songs`, `Videos`, `Playlist`, `Album`, `Artist`), YouTube Music & Spotify playlist import, multi-provider catalog fallback (`InnerTube` alongside `Audius`, `Internet Archive`, and optional `Jamendo`), and dynamic 5-song Home recommendations.
+* **Local & Offline Library Ownership:** Unified `MediaStore` scanner (`READ_MEDIA_AUDIO` / legacy `READ_EXTERNAL_STORAGE`), Storage Access Framework (SAF) folder downloads, offline-capable `Room` persistence (`GrapheneDatabase` v6), and full JSON library backups.
 * **Seamless `AUDIO | VIDEO` Switching:** Toggle between square audio cover art and dynamic-aspect `TextureView` video playback inside `NowPlayingScreen` while preserving playback state and position.
 * **Custom Media3 Software PCM DSP:** Three original `BaseAudioProcessor` stages wired directly into ExoPlayer's `DefaultAudioSink` alongside hardware `Equalizer`, `BassBoost`, and `LoudnessEnhancer`.
 * **Kotlin Multiplatform Code Sharing:** Shared Compose UI, design tokens, scaling primitives (`412dp × 915dp` baseline `.sdp`/`.ssp`), and repositories in `commonMain`, backed by Android platform bridges (`androidMain`) and a `wasmJsMain` target.
@@ -104,7 +105,7 @@ All **17** cards below showcase genuine screenshots from **Graphene Zero** (`com
   </tr>
   <tr>
     <td align="center" width="25%">
-      <img src="docs/screenshots/cards/card_09.png" width="100%" alt="Offline-First Library" />
+      <img src="docs/screenshots/cards/card_09.png" width="100%" alt="Unified Songs Library" />
     </td>
     <td align="center" width="25%">
       <img src="docs/screenshots/cards/card_10.png" width="100%" alt="Custom Cover Playlists" />
@@ -152,7 +153,7 @@ All **17** cards below showcase genuine screenshots from **Graphene Zero** (`com
 | **06** | **Ambient Light Glow** | Soft edge-bleeding glow sampled live from album artwork or video frames without hard seams. |
 | **07** | **Time-Synced Lyrics** | Smooth auto-scrolling `LRCLIB` lyrics card inside Now Playing with built-in `.lrc` / plain-text editing support. |
 | **08** | **Pro Equalizer & DSP** | Interactive 5-band EQ (`60Hz`–`14kHz`) plus real-time **Spatial Audio** (video preview) & **Dolby Atmos** (GIF preview) DSP toggles. |
-| **09** | **Offline-First Library** | Unified `SONGS` catalog combining downloaded offline tracks (`MP3` / `MP4` / `MKV`) with quick actions, delete, and instant queue start. |
+| **09** | **Unified Songs Library** | Unified `SONGS` catalog combining downloaded offline tracks (`MP3` / `MP4` / `MKV`) and local audio with quick actions, delete, and instant queue start. |
 | **10** | **Custom Cover Playlists** | Grid playlists overview with pinned **Favorite** banner, **DOWNLOAD** collection & custom photo/GIF/video covers. |
 | **11** | **Seamless Hero Fade** | Flush-top cover art (`Favorite / Liked Songs`) smoothly fading downward into the signature grid lines and tracklist. |
 | **12** | **Sort & Custom Order** | Shuffle, Play all, custom track ordering & drag-to-reorder inside any local or imported playlist. |

@@ -7,6 +7,7 @@ import com.echo.musicplayer.domain.repository.OnlineCatalogRepository
 import com.echo.musicplayer.domain.repository.UnifiedLibraryRepository
 import com.echo.musicplayer.downloads.DownloadManagerController
 import com.echo.musicplayer.metadata.MetadataRepository
+import com.echo.musicplayer.music.domain.AppUpdateBridge
 import com.echo.musicplayer.music.domain.OnlineArtist
 import com.echo.musicplayer.music.domain.OnlineTrack
 import com.echo.musicplayer.music.domain.PlaylistImporter
@@ -95,6 +96,9 @@ object GrapheneServices {
 
     @Volatile
     var providerDiagnosticsBridge: ProviderDiagnosticsBridge? = null
+
+    @Volatile
+    var appUpdateBridge: AppUpdateBridge? = null
 
     private val _servicesReady = MutableStateFlow(false)
     val servicesReady: StateFlow<Boolean> = _servicesReady.asStateFlow()
@@ -222,6 +226,10 @@ internal class FallbackGraphenePlaybackController(
     override fun play() = legacy.play()
     override fun pause() = legacy.pause()
     override fun stop() = legacy.stop()
+    override fun dismissAndStop() {
+        _playbackError.value = null
+        legacy.dismissAndStop()
+    }
     override fun togglePlayPause() = legacy.togglePlayPause()
     override fun seekTo(positionMs: Long) = legacy.seekTo(positionMs)
     override fun skipToNext() = legacy.playNext()

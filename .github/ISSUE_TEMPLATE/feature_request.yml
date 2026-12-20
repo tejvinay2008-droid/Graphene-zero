@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Share clear ideas that align with Graphene Zero's offline-first, zero-telemetry architecture.
+        Share clear ideas that align with Graphene Zero's online-first, local-capable, zero-telemetry architecture.
   - type: textarea
     id: problem
     attributes:

@@ -131,12 +131,13 @@ fun HistoryScreen(
             val historyCardFill = glassSurface.resolveSurfaceColor(EchoSurface)
             val cardBorderColor = glassSurface.resolveBorderColor(EchoBorder.copy(alpha = 0.4f))
 
+            val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
             LazyColumn(
                 state = historyListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = adaptive.horizontalPadding),
-                contentPadding = PaddingValues(top = 8.dp.sdp, bottom = 84.dp.sdp + navBottomPadding)
+                contentPadding = PaddingValues(top = 8.dp.sdp, bottom = maxOf(84.dp.sdp, extraBottomBar) + navBottomPadding)
             ) {
                 if (workingHistory.isEmpty()) {
                     item(key = "history_empty", contentType = "history_empty") {

@@ -8,6 +8,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.echo.musicplayer.core.DispatcherProvider
+import com.echo.musicplayer.di.GrapheneContainer
 import com.echo.musicplayer.domain.model.PlaybackSource
 import com.echo.musicplayer.domain.model.TrackItem
 import com.echo.musicplayer.domain.model.toTrackItem
@@ -990,6 +991,21 @@ class AndroidGraphenePlaybackController(
         persistSnapshotAsync(0L)
     }
 
+    override fun dismissAndStop() {
+        resolvePlayJob?.cancel()
+        retryRecoveryJob?.cancel()
+        _playbackError.value = null
+        legacyPlaybackManager.dismissAndStop()
+        mediaController?.let { ctrl ->
+            runCatching {
+                ctrl.playWhenReady = false
+                ctrl.stop()
+                ctrl.clearMediaItems()
+            }
+        }
+        persistSnapshotAsync(0L)
+    }
+
     override fun togglePlayPause() {
         if (isPlaying.value) pause() else play()
     }
@@ -1062,11 +1078,29 @@ class AndroidGraphenePlaybackController(
             val playable = _playableById[current.id] ?: current.toPlayableTrack()
             val parsed = parseGrapheneStreamUri(playable.streamUrl)
             val prov = playable.provider ?: parsed?.first
-            val rawId = playable.providerTrackId ?: parsed?.second
-            if (prov != null && !rawId.isNullOrBlank()) {
+            val rawId = (playable.providerTrackId ?: parsed?.second ?: playable.id)
+                .removePrefix("dl_youtube_music:")
+                .removePrefix("dl_youtube_music_")
+                .removePrefix("youtube_music:")
+                .removePrefix("youtube_music_")
+                .removePrefix("yt_")
+                .trim()
+            if (prov != null && rawId.isNotBlank()) {
                 (providerRegistry.getProvider(prov) as? YouTubeMusicCatalogProvider)
                     ?.clearFailedClients(rawId)
                 GraphenePlaybackService.clearAudioFallbackForTrack(rawId)
+                GrapheneContainer.providerHealthMonitor.clearProviderCooldownImmediate(
+                    providerId = prov.name,
+                    includeYtmClients = (prov == ProviderSource.YOUTUBE_MUSIC)
+                )
+                scope.launch(dispatchers.io) {
+                    runCatching {
+                        GrapheneContainer.providerHealthMonitor.clearProviderCooldown(
+                            providerId = prov.name,
+                            includeYtmClients = (prov == ProviderSource.YOUTUBE_MUSIC)
+                        )
+                    }
+                }
             }
         }
         retryOnErrorInternal(preserveRetryCount = 0)

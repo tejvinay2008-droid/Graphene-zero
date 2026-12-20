@@ -4,6 +4,7 @@ import com.echo.musicplayer.core.AppResult
 import com.echo.musicplayer.core.DispatcherProvider
 import com.echo.musicplayer.core.NetworkError
 import com.echo.musicplayer.music.domain.ProviderErrorCategory
+import com.echo.musicplayer.music.domain.ProviderHealthStatus
 import com.echo.musicplayer.music.health.ProviderHealthMonitor
 import com.echo.musicplayer.network.OfflineIOException
 import kotlinx.coroutines.CancellationException
@@ -56,6 +57,7 @@ class InnerTubeClientManager(
         val extraClientFields: Map<String, Any> = emptyMap()
     ) {
         val healthId: String get() = "YTM_CLIENT_$clientName"
+        val streamHealthId: String get() = "YTM_STREAM_$clientName"
     }
 
     companion object {
@@ -174,7 +176,12 @@ class InnerTubeClientManager(
     private val visitorMutex = Mutex()
     @Volatile
     internal var cachedVisitorData: String? = null
-    private val telemetryScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val telemetryScope = CoroutineScope(SupervisorJob() + dispatchers.io.limitedParallelism(1))
+
+    fun invalidateVisitorData() {
+        cachedVisitorData = null
+    }
 
     fun isRemoteProductionEndpoint(): Boolean {
         val lower = playerBaseUrl.lowercase()
@@ -182,7 +189,7 @@ class InnerTubeClientManager(
     }
 
     fun isClientCoolingDown(spec: ClientSpec): Boolean =
-        healthMonitor?.isInCooldown(spec.healthId) == true
+        healthMonitor?.isInCooldown(spec.streamHealthId) == true
 
     /**
      * Orders compatible stream clients: promotes `WEB_REMIX` when WebPO session is already warm,
@@ -203,25 +210,51 @@ class InnerTubeClientManager(
         return healthy.ifEmpty { baseOrder }
     }
 
+    private fun isStreamOperation(operation: String): Boolean =
+        operation.equals("player_resolve", ignoreCase = true) ||
+            operation.equals("stream_resolve", ignoreCase = true)
+
     fun reportClientSuccess(spec: ClientSpec, operation: String) {
         val monitor = healthMonitor ?: return
+        val streamOp = isStreamOperation(operation)
         telemetryScope.launch {
             monitor.recordSuccess(
-                providerId = spec.healthId,
-                displayName = "InnerTube (${spec.clientName})",
+                providerId = if (streamOp) spec.streamHealthId else spec.healthId,
+                displayName = if (streamOp) "InnerTube Stream (${spec.clientName})" else "InnerTube (${spec.clientName})",
                 operation = operation,
-                searchSupported = spec.supportsSearch,
+                searchSupported = !streamOp && spec.supportsSearch,
                 streamSupported = spec.supportsAudioStream,
                 downloadSupported = spec.supportsAudioStream
             )
-            monitor.recordSuccess(
-                providerId = "YOUTUBE_MUSIC",
-                displayName = "YT Music",
-                operation = operation,
-                searchSupported = true,
-                streamSupported = true,
-                downloadSupported = true
-            )
+            if (streamOp) {
+                monitor.recordSuccess(
+                    providerId = "YOUTUBE_MUSIC_STREAM",
+                    displayName = "YT Music Stream",
+                    operation = operation,
+                    searchSupported = false,
+                    streamSupported = true,
+                    downloadSupported = true
+                )
+                if (monitor.getStatus("YOUTUBE_MUSIC")?.status == ProviderHealthStatus.RateLimited) {
+                    monitor.recordSuccess(
+                        providerId = "YOUTUBE_MUSIC",
+                        displayName = "YT Music",
+                        operation = operation,
+                        searchSupported = true,
+                        streamSupported = true,
+                        downloadSupported = true
+                    )
+                }
+            } else {
+                monitor.recordSuccess(
+                    providerId = "YOUTUBE_MUSIC",
+                    displayName = "YT Music",
+                    operation = operation,
+                    searchSupported = true,
+                    streamSupported = true,
+                    downloadSupported = true
+                )
+            }
         }
     }
 
@@ -236,17 +269,25 @@ class InnerTubeClientManager(
         fallbackSucceeded: Boolean = false
     ) {
         val monitor = healthMonitor ?: return
+        val streamOp = isStreamOperation(operation)
         val (classifiedCat, httpCode) = if (explicitCategory != null) {
             explicitCategory to ((error as? NetworkError.HttpError)?.statusCode)
         } else {
             ProviderHealthMonitor.classifyNetworkError(error, throwable)
         }
         val retryAfter = (error as? NetworkError.RateLimited)?.retryAfterSeconds
+        // Only invalidate catalog visitorData on Search/Browse/Next failures, never on /player stream failures
+        if (!streamOp &&
+            (spec.clientName == WEB_REMIX_CLIENT_NAME || spec.clientName == MWEB_CLIENT_NAME) &&
+            httpCode in listOf(400, 403)
+        ) {
+            invalidateVisitorData()
+        }
         val rawMsg = explicitMessage ?: error?.userMessage ?: throwable?.message ?: classifiedCat.displayName
         telemetryScope.launch {
             monitor.recordFailure(
-                providerId = spec.healthId,
-                displayName = "InnerTube (${spec.clientName})",
+                providerId = if (streamOp) spec.streamHealthId else spec.healthId,
+                displayName = if (streamOp) "InnerTube Stream (${spec.clientName})" else "InnerTube (${spec.clientName})",
                 operation = operation,
                 category = classifiedCat,
                 httpStatusCode = httpCode,
@@ -254,7 +295,7 @@ class InnerTubeClientManager(
                 retryCount = retryCount,
                 fallbackSucceeded = fallbackSucceeded,
                 retryAfterSeconds = retryAfter,
-                searchSupported = spec.supportsSearch,
+                searchSupported = !streamOp && spec.supportsSearch,
                 streamSupported = spec.supportsAudioStream,
                 downloadSupported = spec.supportsAudioStream
             )
@@ -270,29 +311,58 @@ class InnerTubeClientManager(
         fallbackSucceeded: Boolean = false
     ) {
         val monitor = healthMonitor ?: return
+        val streamOp = isStreamOperation(operation)
         telemetryScope.launch {
             if (succeeded) {
-                monitor.recordSuccess(
-                    providerId = "YOUTUBE_MUSIC",
-                    displayName = "YT Music",
-                    operation = operation,
-                    note = if (fallbackSucceeded) "Recovered via fallback" else ""
-                )
+                if (streamOp) {
+                    monitor.recordSuccess(
+                        providerId = "YOUTUBE_MUSIC_STREAM",
+                        displayName = "YT Music Stream",
+                        operation = operation,
+                        searchSupported = false,
+                        streamSupported = true,
+                        downloadSupported = true,
+                        note = if (fallbackSucceeded) "Recovered via fallback" else ""
+                    )
+                    if (monitor.getStatus("YOUTUBE_MUSIC")?.status == ProviderHealthStatus.RateLimited) {
+                        monitor.recordSuccess(
+                            providerId = "YOUTUBE_MUSIC",
+                            displayName = "YT Music",
+                            operation = operation,
+                            note = if (fallbackSucceeded) "Recovered via fallback" else ""
+                        )
+                    }
+                } else {
+                    monitor.recordSuccess(
+                        providerId = "YOUTUBE_MUSIC",
+                        displayName = "YT Music",
+                        operation = operation,
+                        note = if (fallbackSucceeded) "Recovered via fallback" else ""
+                    )
+                }
             } else {
                 val (cat, code) = if (explicitCategory != null) {
                     explicitCategory to ((error as? NetworkError.HttpError)?.statusCode)
                 } else {
                     ProviderHealthMonitor.classifyNetworkError(error, null)
                 }
+                // Keep catalog Search/Browse metadata decoupled from per-track /player LOGIN_REQUIRED or 403 rejections.
+                // Propagate only host-wide rate limiting (429) or device offline onto YOUTUBE_MUSIC.
+                val isolateStreamFailure = streamOp &&
+                    cat != ProviderErrorCategory.Http429 &&
+                    cat != ProviderErrorCategory.NetworkUnavailable
                 monitor.recordFailure(
-                    providerId = "YOUTUBE_MUSIC",
-                    displayName = "YT Music",
+                    providerId = if (isolateStreamFailure) "YOUTUBE_MUSIC_STREAM" else "YOUTUBE_MUSIC",
+                    displayName = if (isolateStreamFailure) "YT Music Stream" else "YT Music",
                     operation = operation,
                     category = cat,
                     httpStatusCode = code,
                     rawMessage = message ?: error?.userMessage,
                     retryAfterSeconds = (error as? NetworkError.RateLimited)?.retryAfterSeconds,
-                    fallbackSucceeded = fallbackSucceeded
+                    fallbackSucceeded = fallbackSucceeded,
+                    searchSupported = !isolateStreamFailure,
+                    streamSupported = true,
+                    downloadSupported = true
                 )
             }
         }

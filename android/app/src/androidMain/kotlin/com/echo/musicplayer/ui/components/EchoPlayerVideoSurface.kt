@@ -37,9 +37,14 @@ actual fun EchoPlayerVideoSurface(
             runCatching {
                 val pv = playerViewHolder[0]
                 val boundPlayer = pv?.player
-                ActiveVideoTextureSampler.detach(pv?.videoSurfaceView as? TextureView)
+                val tv = pv?.videoSurfaceView as? TextureView
+                ActiveVideoTextureSampler.detach(tv)
                 pv?.onPause()
-                boundPlayer?.clearVideoSurface()
+                if (tv != null) {
+                    boundPlayer?.clearVideoTextureView(tv)
+                } else {
+                    boundPlayer?.clearVideoSurface()
+                }
                 pv?.player = null
             }
             playerViewHolder[0] = null

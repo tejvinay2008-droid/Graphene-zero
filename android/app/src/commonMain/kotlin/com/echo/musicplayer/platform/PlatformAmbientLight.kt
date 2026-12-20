@@ -26,7 +26,7 @@ expect suspend fun extractAmbientPaletteFromBitmap(bitmap: ImageBitmap): Ambient
 
 /**
  * Low-cost live video frame sampler returning thumbnail & quadrant colors
- * when Ambient Light Mode and Video Mode are both active.
+ * when Ambient Light Mode and Video Mode are both active inside the Player.
  */
 @Composable
 expect fun rememberVideoAmbientSample(enabled: Boolean): State<VideoAmbientSample>

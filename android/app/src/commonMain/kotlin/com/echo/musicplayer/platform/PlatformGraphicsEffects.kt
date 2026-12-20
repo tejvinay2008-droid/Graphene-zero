@@ -11,3 +11,18 @@ expect fun Modifier.echoFrostBlur(
     blurRadiusPx: Float,
     frostedAlpha: Float
 ): Modifier
+
+/**
+ * Returns true when the current platform supports real GPU backdrop RenderEffect blur
+ * (Android API 31+).
+ */
+expect fun supportsTrueBackdropBlur(): Boolean
+
+/**
+ * Applies a clipped, mirror-tiled hardware blur for floating frosted glass dock surfaces
+ * (Mini-Player, Bottom Nav Bar, Search button) so scrolling rows behind them stay diffused.
+ */
+expect fun Modifier.echoClippedFrostBlur(
+    blurRadiusPx: Float,
+    frostedAlpha: Float = 1f
+): Modifier

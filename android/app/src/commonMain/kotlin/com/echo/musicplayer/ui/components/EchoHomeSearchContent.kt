@@ -3,6 +3,7 @@ package com.echo.musicplayer.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +32,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +56,9 @@ import com.echo.musicplayer.music.search.SearchContextScope
 import com.echo.musicplayer.music.search.rememberScopedOnlineSearchController
 import com.echo.musicplayer.music.ui.search.OnlineRecentSearchesRow
 import com.echo.musicplayer.platform.PlatformStorage
+import com.echo.musicplayer.platform.echoClippedFrostBlur
+import com.echo.musicplayer.platform.supportsTrueBackdropBlur
+import com.echo.musicplayer.settings.AppStyleMode
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import com.echo.musicplayer.ui.navigation.rememberEchoLazyListState
@@ -59,6 +71,7 @@ import com.echo.musicplayer.ui.theme.EchoSurfaceVariant
 import com.echo.musicplayer.ui.theme.EchoTextPrimary
 import com.echo.musicplayer.ui.theme.EchoTextSecondary
 import com.echo.musicplayer.ui.theme.LocalAppGlassSurface
+import com.echo.musicplayer.ui.theme.LocalEchoColors
 import com.echo.musicplayer.ui.theme.echoScreenBackgroundColor
 import com.echo.musicplayer.ui.theme.getFontFamilyFor
 
@@ -462,6 +475,86 @@ fun EchoHomeSearchContent(
 }
 
 /**
+ * Unified full-screen Frost Blur backdrop for Search overlays and [SearchScreen].
+ * Diffuses underlying screen content on Android API 31+ (~26dp RenderEffect) with artwork/scrim
+ * fallback on older APIs/WasmJS, while absorbing background taps cleanly.
+ */
+@Composable
+fun EchoSearchFrostBlurBackdrop(
+    currentTrack: Track,
+    modifier: Modifier = Modifier
+) {
+    val backdropHolder = LocalEchoDockBackdrop.current
+    val supportsBlur = remember { supportsTrueBackdropBlur() }
+    val density = LocalDensity.current
+    val blurRadiusPx = remember(density) { with(density) { 26.dp.toPx() } }
+    val glassSurface = LocalAppGlassSurface.current
+    val echoColors = LocalEchoColors.current
+    val isLightSearch = echoColors.isLight && glassSurface.appStyleMode == AppStyleMode.DEFAULT_THEME
+    val scrimColor = if (isLightSearch) {
+        Color(0xFFEFEEED).copy(alpha = 0.72f)
+    } else {
+        Color(0xFF1B1619).copy(alpha = 0.62f)
+    }
+    val containerOriginHolder = remember {
+        object {
+            var origin: Offset = Offset.Zero
+        }
+    }
+    val touchSinkInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords ->
+                containerOriginHolder.origin = coords.positionInRoot()
+            }
+            .clickable(
+                interactionSource = touchSinkInteraction,
+                indication = null,
+                onClick = {}
+            )
+    ) {
+        if (supportsBlur && backdropHolder != null && backdropHolder.hasValidFrame) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .echoClippedFrostBlur(blurRadiusPx = blurRadiusPx, frostedAlpha = 1f)
+                    .drawBehind {
+                        val dx = backdropHolder.rootOriginInRoot.x - containerOriginHolder.origin.x
+                        val dy = backdropHolder.rootOriginInRoot.y - containerOriginHolder.origin.y
+                        translate(left = dx, top = dy) {
+                            drawLayer(backdropHolder.layer)
+                        }
+                    }
+            )
+        } else if (currentTrack.id != "none") {
+            FrostBlurStageBackdrop(
+                artworkUri = currentTrack.artworkUri,
+                fallbackPrimary = currentTrack.primaryColor,
+                fallbackSecondary = currentTrack.secondaryColor,
+                isVideoActive = false,
+                enableLiveVideoSampling = false,
+                blurRadiusPx = 92f,
+                frostedVeilAlpha = 0.25f,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(EchoBackground)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimColor)
+        )
+    }
+}
+
+/**
  * Full-screen overlay container reusing Home's online search experience across Playlist overview,
  * Artist, History, Settings, Most Listened, and Player screens while keeping top compact header clearance.
  */
@@ -479,22 +572,28 @@ fun EchoReusableHomeSearchOverlay(
         repository = repository
     )
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(echoScreenBackgroundColor())
-            .echoHorizontalCutoutPadding()
-    ) {
-        Spacer(modifier = Modifier.statusBarsPadding().height(76.dp.sdp))
-        EchoHomeSearchContent(
+    Box(modifier = modifier.fillMaxSize()) {
+        EchoSearchFrostBlurBackdrop(
             currentTrack = currentTrack,
-            onOpenNowPlaying = onOpenNowPlaying,
-            onCloseSearch = onCloseSearch,
-            searchController = searchController,
-            onlineActionState = onlineActionState,
-            repository = repository,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.matchParentSize()
         )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .echoHorizontalCutoutPadding()
+        ) {
+            Spacer(modifier = Modifier.statusBarsPadding().height(76.dp.sdp))
+            EchoHomeSearchContent(
+                currentTrack = currentTrack,
+                onOpenNowPlaying = onOpenNowPlaying,
+                onCloseSearch = onCloseSearch,
+                searchController = searchController,
+                onlineActionState = onlineActionState,
+                repository = repository,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 
     EchoOnlineActionDialogs(

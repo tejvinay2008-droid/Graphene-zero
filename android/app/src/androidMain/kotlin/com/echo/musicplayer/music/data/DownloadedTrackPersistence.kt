@@ -91,6 +91,7 @@ data class DownloadedTrackEntity(
             localCoverPath = localCoverPath,
             durationMs = durationMs,
             fileUri = fileUri,
+            localFilePath = localFilePath,
             relativePath = relativePath,
             fileName = fileName,
             mimeType = mimeType,
@@ -125,10 +126,23 @@ interface DownloadDao {
     fun observeDownloadHistory(): Flow<List<DownloadedTrackEntity>>
 
     @Query(
-        "SELECT * FROM downloaded_tracks WHERE status = 'COMPLETED' " +
+        "SELECT * FROM downloaded_tracks " +
+            "WHERE UPPER(status) = 'COMPLETED' OR (progress_percent >= 100 AND UPPER(status) NOT IN ('FAILED', 'CANCELLED')) " +
             "ORDER BY download_date DESC, updated_at_ms DESC"
     )
     fun observeCompleted(): Flow<List<DownloadedTrackEntity>>
+
+    @Query(
+        "UPDATE downloaded_tracks SET status = 'COMPLETED', file_uri = :fileUri, " +
+            "local_file_path = :localFilePath, updated_at_ms = :updatedAtMs " +
+            "WHERE download_id = :downloadId"
+    )
+    suspend fun updateCommittedLocation(
+        downloadId: String,
+        fileUri: String,
+        localFilePath: String,
+        updatedAtMs: Long
+    )
 
     @Query("SELECT * FROM downloaded_tracks WHERE download_id = :downloadId LIMIT 1")
     fun observeByDownloadId(downloadId: String): Flow<DownloadedTrackEntity?>

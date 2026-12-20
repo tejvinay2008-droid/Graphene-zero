@@ -4,8 +4,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import com.echo.musicplayer.model.Track
+import com.echo.musicplayer.ui.components.LocalEchoTransitionBusy
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -20,10 +22,11 @@ fun LaunchedTrackScrollPrefetch(
     lookaheadCount: Int = 15,
     targetSizePx: Int = ArtworkCache.DEFAULT_THUMBNAIL_SIZE_PX
 ) {
+    val isTransitionBusyState = rememberUpdatedState(LocalEchoTransitionBusy.current)
     LaunchedEffect(listState, tracks.size, headerItemsCount) {
         if (tracks.isEmpty()) return@LaunchedEffect
         snapshotFlow {
-            if (listState.isScrollInProgress) {
+            if (listState.isScrollInProgress || isTransitionBusyState.value) {
                 null
             } else {
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
@@ -58,10 +61,11 @@ fun LaunchedUriGridScrollPrefetch(
     lookaheadCount: Int = 15,
     targetSizePx: Int = ArtworkCache.HERO_ARTWORK_SIZE_PX
 ) {
+    val isTransitionBusyState = rememberUpdatedState(LocalEchoTransitionBusy.current)
     LaunchedEffect(gridState, uris.size, headerItemsCount) {
         if (uris.isEmpty()) return@LaunchedEffect
         snapshotFlow {
-            if (gridState.isScrollInProgress) {
+            if (gridState.isScrollInProgress || isTransitionBusyState.value) {
                 null
             } else {
                 val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index

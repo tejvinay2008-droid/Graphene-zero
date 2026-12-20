@@ -522,13 +522,14 @@ fun ArtistScreen(
                         headerItemsCount = 0
                     )
                     // Screen 10: 2-Column Proportional Grid of Followed Online Artists
+                    val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
                     LazyVerticalGrid(
                         state = artistGridState,
                         columns = GridCells.Fixed(adaptive.gridColumns),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = adaptive.horizontalPadding),
-                        contentPadding = PaddingValues(top = 8.dp.sdp, bottom = 84.dp.sdp + navBottomPadding),
+                        contentPadding = PaddingValues(top = 8.dp.sdp, bottom = maxOf(84.dp.sdp, extraBottomBar) + navBottomPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp.sdp),
                         verticalArrangement = Arrangement.spacedBy(12.dp.sdp)
                     ) {
@@ -754,12 +755,13 @@ private fun ArtistDetailView(
 
     val adaptiveDetail = LocalEchoAdaptiveMetrics.current
     val detailNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val detailExtraBottom = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
     LazyColumn(
         state = detailListState,
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = adaptiveDetail.horizontalPadding),
-        contentPadding = PaddingValues(top = 6.dp.sdp, bottom = 84.dp.sdp + detailNavBottom)
+        contentPadding = PaddingValues(top = 6.dp.sdp, bottom = maxOf(84.dp.sdp, detailExtraBottom) + detailNavBottom)
     ) {
         // Artist Portrait, Back/Options Flanking Controls, Centered Name & 6-Dot Indicator (matches artist.png)
         item(

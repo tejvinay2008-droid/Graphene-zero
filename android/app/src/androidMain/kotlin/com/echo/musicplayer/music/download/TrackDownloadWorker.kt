@@ -318,8 +318,11 @@ class TrackDownloadWorker(
                     contentUri = committed.fileUri,
                     mimeType = verifiedMimeType,
                     artworkUri = localCoverPath.ifBlank { entity.artworkUri },
-                    isFavorite = repo.isFavoriteId("yt_${entity.remoteTrackId}") ||
+                    isFavorite = repo.isFavoriteId(entity.remoteTrackId) ||
+                        repo.isFavoriteId("yt_${entity.remoteTrackId}") ||
                         repo.isFavoriteId("youtube_music_${entity.remoteTrackId}") ||
+                        repo.isFavoriteId("youtube_music:${entity.remoteTrackId}") ||
+                        repo.isFavoriteId("dl_youtube_music:${entity.remoteTrackId}") ||
                         repo.isFavoriteId(resolvedId)
                 )
                 repo.registerSavedTrack(completedTrack)

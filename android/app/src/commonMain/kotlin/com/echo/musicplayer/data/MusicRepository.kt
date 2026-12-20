@@ -838,14 +838,26 @@ class MusicRepository(
         }
         val existingIds = _savedSongs.keys.toSet()
         val newlyAddedIds = verifiedDownloads.map { it.id }.filter { it !in existingIds }
-        // Rebuild _savedSongs strictly from verified Graphene Zero downloads (newest first)
+        val verifiedById = LinkedHashMap<String, Track>(verifiedDownloads.size + _savedSongs.size)
+        verifiedDownloads.forEach { dl -> verifiedById[dl.id] = dl }
+        // Preserve previously persisted readable downloads from earlier builds or saved_songs/
+        // unless explicitly removed via removeDownloadedTrack(...).
+        _savedSongs.values.forEach { prev ->
+            if (prev.id !in verifiedById && !prev.id.startsWith("local_") && !prev.id.startsWith("dl_saf:")) {
+                val readable = com.echo.musicplayer.platform.PlatformSongStorage.isSavedAudioReadable(prev.filePath) ||
+                    com.echo.musicplayer.platform.PlatformSongStorage.isSavedAudioReadable(prev.contentUri)
+                if (readable) {
+                    verifiedById[prev.id] = prev
+                }
+            }
+        }
         _savedSongs.clear()
-        verifiedDownloads.forEach { dl -> _savedSongs[dl.id] = dl }
+        _savedSongs.putAll(verifiedById)
         persistSavedSongsAsync()
         if (newlyAddedIds.isNotEmpty()) {
             prependDownloadedOrderIds(newlyAddedIds)
         }
-        applyLibrarySnapshot(verifiedDownloads, emptyList(), isManualRescan = false, persistCache = true)
+        applyLibrarySnapshot(_savedSongs.values.toList(), emptyList(), isManualRescan = false, persistCache = true)
     }
 
     private fun normalizeOfflineMetaKey(raw: String): String =
@@ -990,9 +1002,13 @@ class MusicRepository(
     private fun isOnlineOrDownloadedTrack(track: Track): Boolean {
         if (track.id.startsWith("local_") || track.id.startsWith("dl_saf:")) return false
         return track.artworkType == "online" ||
+            track.artworkType == "downloaded" ||
             track.contentUri.startsWith("graphene-stream://") ||
             track.contentUri.startsWith("http") ||
-            (track.artworkType == "downloaded" && track.id.startsWith("dl_")) ||
+            track.contentUri.startsWith("content://") ||
+            track.contentUri.startsWith("file://") ||
+            track.filePath.contains("Graphene Zero", ignoreCase = true) ||
+            track.filePath.contains("saved_songs", ignoreCase = true) ||
             track.id.startsWith("dl_")
     }
 

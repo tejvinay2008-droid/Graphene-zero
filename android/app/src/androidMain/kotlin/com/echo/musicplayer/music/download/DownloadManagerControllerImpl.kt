@@ -294,14 +294,148 @@ class DownloadManagerControllerImpl(
         }
 
     override suspend fun syncSafFolderDownloads() = withContext(dispatchers.io) {
-        // Purge any synthetic non-Graphene SAF scan rows; keep only real Room DownloadEntity records
-        // verified inside the user's selected SAF download folder URI or Graphene Zero storage.
-        runCatching { downloadDao.deleteLegacySafImportRows() }
+        var changedAny = false
+        val db = com.echo.musicplayer.data.local.GrapheneDatabase.getInstance(appContext)
+        val safFiles by lazy { ScopedAudioStorageWriter.scanSafDownloadFolder(appContext) }
+        val mediaStoreFiles by lazy { ScopedAudioStorageWriter.findGrapheneMediaStoreDownloads(appContext) }
+        val localAppFiles by lazy {
+            val dirs = buildList {
+                add(java.io.File(appContext.filesDir, "saved_songs"))
+                appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC)?.let {
+                    add(java.io.File(it, com.echo.musicplayer.platform.AppBranding.downloadFolderName))
+                }
+                appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let {
+                    add(java.io.File(it, com.echo.musicplayer.platform.AppBranding.downloadFolderName))
+                }
+            }
+            dirs.flatMap { dir ->
+                if (dir.exists() && dir.isDirectory) {
+                    dir.listFiles()?.filter { it.isFile && it.length() > 0L }.orEmpty()
+                } else emptyList()
+            }
+        }
 
+        fun normalizeMeta(raw: String): String =
+            raw.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+
+        fun findMatchingRecoveryTarget(
+            fileName: String,
+            title: String,
+            artist: String,
+            downloadId: String,
+            remoteTrackId: String
+        ): Pair<String, String>? {
+            val candidates = safFiles + mediaStoreFiles
+            val bareRemote = remoteTrackId
+                .removePrefix("youtube_music:")
+                .removePrefix("youtube_music_")
+                .removePrefix("yt_")
+                .trim()
+            val normTitle = normalizeMeta(title)
+            val normArtist = normalizeMeta(artist)
+
+            val matchedRemote = candidates.firstOrNull { item ->
+                (fileName.isNotBlank() && item.fileName.equals(fileName, ignoreCase = true)) ||
+                    (bareRemote.length >= 6 && item.fileName.contains(bareRemote, ignoreCase = true)) ||
+                    (downloadId.length >= 6 && item.fileName.contains(downloadId, ignoreCase = true)) ||
+                    (normTitle.isNotBlank() && normalizeMeta(item.title) == normTitle &&
+                        (normArtist.isBlank() || normArtist == "unknown artist" || normalizeMeta(item.artist) == normArtist))
+            }
+            if (matchedRemote != null) {
+                return matchedRemote.fileUri to ""
+            }
+
+            val matchedFile = localAppFiles.firstOrNull { f ->
+                (fileName.isNotBlank() && f.name.equals(fileName, ignoreCase = true)) ||
+                    (bareRemote.length >= 6 && f.name.contains(bareRemote, ignoreCase = true)) ||
+                    (normTitle.isNotBlank() && normalizeMeta(f.nameWithoutExtension).contains(normTitle))
+            }
+            if (matchedFile != null) {
+                return android.net.Uri.fromFile(matchedFile).toString() to matchedFile.absolutePath
+            }
+            return null
+        }
+
+        // 1. Bridge completed earlier-build rows from legacy `downloads` table (`DownloadEntity`) into `downloaded_tracks`
+        val legacyDownloads = runCatching { db.downloadDao().observeCompletedHistory().first() }.getOrDefault(emptyList())
+        for (legacy in legacyDownloads) {
+            val cleanId = legacy.trackId.trim()
+            if (cleanId.isEmpty() || cleanId.startsWith("local_")) continue
+            val bareTrackId = cleanId
+                .removePrefix("dl_")
+                .removePrefix("youtube_music:")
+                .removePrefix("youtube_music_")
+                .removePrefix("yt_")
+                .trim()
+            val provider = when {
+                cleanId.contains("audius", ignoreCase = true) -> ProviderSource.AUDIUS
+                cleanId.contains("jamendo", ignoreCase = true) -> ProviderSource.JAMENDO
+                cleanId.contains("archive", ignoreCase = true) -> ProviderSource.INTERNET_ARCHIVE
+                else -> ProviderSource.YOUTUBE_MUSIC
+            }
+            val targetDlId = DownloadHelpers.buildDownloadId(provider, bareTrackId.ifBlank { cleanId })
+            if (downloadDao.getByDownloadId(targetDlId) != null ||
+                downloadDao.getByTrack(provider.name, bareTrackId.ifBlank { cleanId }) != null
+            ) {
+                continue
+            }
+
+            val accessible = ScopedAudioStorageWriter.isCommittedMediaAccessible(
+                context = appContext,
+                fileUri = legacy.contentUri,
+                localFilePath = legacy.localPath
+            )
+            val recovered = if (accessible) {
+                legacy.contentUri.ifBlank {
+                    legacy.localPath.takeIf { it.isNotBlank() }?.let { android.net.Uri.fromFile(java.io.File(it)).toString() }.orEmpty()
+                } to legacy.localPath
+            } else {
+                findMatchingRecoveryTarget(
+                    fileName = legacy.destinationFileName,
+                    title = legacy.title,
+                    artist = legacy.artist,
+                    downloadId = cleanId,
+                    remoteTrackId = bareTrackId
+                )
+            } ?: continue
+
+            val isVideo = legacy.mimeType.startsWith("video/", ignoreCase = true) ||
+                legacy.destinationFileName.endsWith(".mp4", ignoreCase = true) ||
+                legacy.destinationFileName.endsWith(".mkv", ignoreCase = true)
+            val fmt = DownloadHelpers.inferAudioFormat(legacy.mimeType, legacy.destinationFileName, isVideoSong = isVideo)
+            downloadDao.upsert(
+                DownloadedTrackEntity(
+                    downloadId = targetDlId,
+                    provider = provider.name,
+                    remoteTrackId = bareTrackId.ifBlank { cleanId },
+                    originalTitle = legacy.title.ifBlank { legacy.destinationFileName.substringBeforeLast('.') },
+                    artist = legacy.artist.ifBlank { "Unknown Artist" },
+                    album = legacy.album,
+                    artworkUri = legacy.artworkUrl,
+                    localCoverPath = "",
+                    sourceUrl = legacy.sourceUrl,
+                    durationMs = legacy.durationMs,
+                    fileUri = recovered.first,
+                    localFilePath = recovered.second,
+                    relativePath = if (fmt.isVideo) DownloadHelpers.RELATIVE_MOVIES_PATH else DownloadHelpers.RELATIVE_MUSIC_PATH,
+                    fileName = legacy.destinationFileName.ifBlank { "${bareTrackId.ifBlank { cleanId }}.${fmt.extension}" },
+                    mimeType = legacy.mimeType.ifBlank { fmt.defaultMimeType },
+                    audioFormat = fmt.name,
+                    status = DownloadStatus.COMPLETED.name,
+                    bytesDownloaded = legacy.downloadedBytes,
+                    totalBytes = legacy.totalBytes,
+                    progressPercent = 100,
+                    speedBytesPerSec = 0L,
+                    errorMessage = null,
+                    downloadDate = legacy.updatedAtMs.takeIf { it > 0L } ?: currentTimeMillis(),
+                    updatedAtMs = currentTimeMillis()
+                )
+            )
+            changedAny = true
+        }
+
+        // 2. Non-destructively verify and recover URIs/paths for existing completed rows in `downloaded_tracks`
         val completedRows = downloadDao.observeCompleted().first()
-        if (completedRows.isEmpty()) return@withContext
-
-        var removedAny = false
         for (entity in completedRows) {
             val accessible = ScopedAudioStorageWriter.isCommittedMediaAccessible(
                 context = appContext,
@@ -309,11 +443,73 @@ class DownloadManagerControllerImpl(
                 localFilePath = entity.localFilePath
             )
             if (!accessible) {
-                downloadDao.deleteByDownloadId(entity.downloadId)
-                removedAny = true
+                val recovered = findMatchingRecoveryTarget(
+                    fileName = entity.fileName,
+                    title = entity.originalTitle,
+                    artist = entity.artist,
+                    downloadId = entity.downloadId,
+                    remoteTrackId = entity.remoteTrackId
+                )
+                if (recovered != null) {
+                    downloadDao.updateCommittedLocation(
+                        downloadId = entity.downloadId,
+                        fileUri = recovered.first,
+                        localFilePath = recovered.second,
+                        updatedAtMs = currentTimeMillis()
+                    )
+                    changedAny = true
+                }
+            } else if (entity.fileUri.isBlank() && entity.localFilePath.isNotBlank()) {
+                downloadDao.updateCommittedLocation(
+                    downloadId = entity.downloadId,
+                    fileUri = android.net.Uri.fromFile(java.io.File(entity.localFilePath)).toString(),
+                    localFilePath = entity.localFilePath,
+                    updatedAtMs = currentTimeMillis()
+                )
+                changedAny = true
             }
         }
-        if (removedAny) {
+
+        // 3. Re-index unreferenced files inside dedicated Graphene Zero MediaStore subfolders (e.g., earlier APK installs)
+        val refreshedRows = downloadDao.observeCompleted().first()
+        val knownUris = refreshedRows.mapNotNull { it.fileUri.takeIf(String::isNotBlank) }.toHashSet()
+        val knownFileNames = refreshedRows.mapNotNull { it.fileName.takeIf(String::isNotBlank)?.lowercase() }.toHashSet()
+        for (msFile in mediaStoreFiles) {
+            if (msFile.fileUri in knownUris || msFile.fileName.lowercase() in knownFileNames) continue
+            val msId = "graphene_ms:${msFile.fileUri.substringAfterLast('/')}"
+            if (downloadDao.getByDownloadId(msId) != null) continue
+            downloadDao.upsert(
+                DownloadedTrackEntity(
+                    downloadId = msId,
+                    provider = ProviderSource.YOUTUBE_MUSIC.name,
+                    remoteTrackId = msId,
+                    originalTitle = msFile.title,
+                    artist = msFile.artist,
+                    album = msFile.album,
+                    artworkUri = "",
+                    localCoverPath = "",
+                    sourceUrl = "",
+                    durationMs = msFile.durationMs,
+                    fileUri = msFile.fileUri,
+                    localFilePath = "",
+                    relativePath = msFile.relativePath,
+                    fileName = msFile.fileName,
+                    mimeType = msFile.mimeType,
+                    audioFormat = msFile.audioFormat.name,
+                    status = DownloadStatus.COMPLETED.name,
+                    bytesDownloaded = msFile.fileSizeBytes,
+                    totalBytes = msFile.fileSizeBytes,
+                    progressPercent = 100,
+                    speedBytesPerSec = 0L,
+                    errorMessage = null,
+                    downloadDate = msFile.lastModifiedMs,
+                    updatedAtMs = currentTimeMillis()
+                )
+            )
+            changedAny = true
+        }
+
+        if (changedAny) {
             runCatching {
                 com.echo.musicplayer.di.GrapheneServices.grapheneUnifiedLibraryRepository?.refreshLibrary(false)
                 Unit

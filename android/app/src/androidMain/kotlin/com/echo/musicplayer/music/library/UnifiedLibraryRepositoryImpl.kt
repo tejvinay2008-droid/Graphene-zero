@@ -68,10 +68,53 @@ class UnifiedLibraryRepositoryImpl(
     @Volatile
     private var completedProjectionsCache: List<DownloadedTrackProjection> = emptyList()
 
-    private val completedProjectionsFlow: Flow<List<DownloadedTrackProjection>> =
-        musicDownloadDao.observeCompleted().map { entities ->
-            entities.map { it.toProjection() }
+    private val completedProjectionsFlow: Flow<List<DownloadedTrackProjection>> = combine(
+        musicDownloadDao.observeCompleted(),
+        trackSourceDao.observeBySource(PlaybackSource.DOWNLOADED.name)
+    ) { entities, downloadedSources ->
+        val base = entities.map { it.toProjection() }
+        val knownIds = HashSet<String>(base.size * 2).apply {
+            base.forEach {
+                add(it.downloadId)
+                add("dl_${it.downloadId}")
+                if (it.remoteTrackId.isNotBlank()) add(it.remoteTrackId)
+            }
         }
+        val knownUris = HashSet<String>(base.size * 2).apply {
+            base.forEach {
+                if (it.fileUri.isNotBlank()) add(it.fileUri)
+                if (it.localFilePath.isNotBlank()) add(it.localFilePath)
+            }
+        }
+        val bridgedFromSources = downloadedSources.mapNotNull { src ->
+            val playableUri = src.contentUri.ifBlank { src.localPath }.trim()
+            if (playableUri.isBlank()) return@mapNotNull null
+            if (src.trackId.startsWith("local_") || src.trackId.startsWith("dl_saf:")) return@mapNotNull null
+            val rawId = src.legacyTrackId?.takeIf { it.isNotBlank() } ?: src.trackId
+            if (src.trackId in knownIds || rawId in knownIds || playableUri in knownUris) return@mapNotNull null
+            val isVid = src.mimeType.startsWith("video/", ignoreCase = true) ||
+                playableUri.endsWith(".mp4", ignoreCase = true) ||
+                playableUri.endsWith(".mkv", ignoreCase = true)
+            DownloadedTrackProjection(
+                downloadId = src.trackId.removePrefix("dl_"),
+                provider = ProviderSource.YOUTUBE_MUSIC,
+                remoteTrackId = rawId.removePrefix("dl_").removePrefix("youtube_music:").removePrefix("youtube_music_").removePrefix("yt_"),
+                originalTitle = src.title,
+                artist = src.artist,
+                album = src.album,
+                artworkUri = src.artworkUrl,
+                localCoverPath = "",
+                durationMs = src.durationMs,
+                fileUri = src.contentUri.ifBlank { src.localPath },
+                localFilePath = src.localPath,
+                relativePath = if (isVid) com.echo.musicplayer.music.download.DownloadHelpers.RELATIVE_MOVIES_PATH else com.echo.musicplayer.music.download.DownloadHelpers.RELATIVE_MUSIC_PATH,
+                fileName = src.localPath.substringAfterLast('/').ifBlank { "${src.title}.mp3" },
+                mimeType = src.mimeType.ifBlank { if (isVid) "video/mp4" else "audio/mpeg" },
+                audioFormat = if (isVid) "MP4" else "MP3"
+            )
+        }
+        base + bridgedFromSources
+    }
 
     override val unifiedTracks: StateFlow<List<UnifiedLibraryTrack>> = combine(
         legacyMusicRepository.tracks,
@@ -305,23 +348,30 @@ class UnifiedLibraryRepositoryImpl(
 
     private fun syncCompletedProjectionsToOfflineStore(completed: List<DownloadedTrackProjection>) {
         completedProjectionsCache = completed
-        val verifiedOnly = completed.filter { !it.downloadId.startsWith("saf:") && it.fileUri.isNotBlank() }
+        val verifiedOnly = completed.filter { it.resolvedLocalPlayableUri.isNotBlank() }
         if (verifiedOnly.isEmpty()) {
             legacyMusicRepository.syncDownloadedTracks(emptyList())
             return
         }
         val existingTracks = legacyMusicRepository.tracks.value
         val legacyDownloads = verifiedOnly.map { dl ->
+            val dlId = if (dl.downloadId.startsWith("dl_")) dl.downloadId else "dl_${dl.downloadId}"
             val matchedExisting = existingTracks.firstOrNull { cur ->
-                cur.id == "dl_${dl.downloadId}" ||
-                    (dl.fileUri.isNotBlank() && cur.contentUri == dl.fileUri)
+                cur.id == dlId ||
+                    cur.id == dl.downloadId ||
+                    (dl.resolvedLocalPlayableUri.isNotBlank() &&
+                        (cur.contentUri == dl.resolvedLocalPlayableUri || cur.filePath == dl.resolvedLocalPlayableUri))
             }
             dl.toLegacyTrack(
-                preferredId = matchedExisting?.id ?: "dl_${dl.downloadId}",
+                preferredId = matchedExisting?.id ?: dlId,
                 isFavorite = matchedExisting?.isFavorite == true ||
-                    legacyMusicRepository.isFavoriteId("dl_${dl.downloadId}") ||
+                    legacyMusicRepository.isFavoriteId(dlId) ||
+                    legacyMusicRepository.isFavoriteId(dl.downloadId) ||
+                    legacyMusicRepository.isFavoriteId(dl.remoteTrackId) ||
                     legacyMusicRepository.isFavoriteId("yt_${dl.remoteTrackId}") ||
-                    legacyMusicRepository.isFavoriteId("youtube_music_${dl.remoteTrackId}")
+                    legacyMusicRepository.isFavoriteId("youtube_music_${dl.remoteTrackId}") ||
+                    legacyMusicRepository.isFavoriteId("youtube_music:${dl.remoteTrackId}") ||
+                    legacyMusicRepository.isFavoriteId("dl_youtube_music:${dl.remoteTrackId}")
             )
         }
         legacyMusicRepository.syncDownloadedTracks(legacyDownloads)

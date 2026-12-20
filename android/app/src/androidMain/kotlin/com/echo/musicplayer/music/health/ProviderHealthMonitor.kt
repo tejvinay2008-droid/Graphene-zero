@@ -88,9 +88,10 @@ class ProviderHealthMonitor(
         const val CHANNEL_ID = "graphene_zero_provider_health"
         private const val CHANNEL_NAME = "Provider Health Alerts"
         private const val LOG_RETENTION_LIMIT = 250
-        private const val BASE_TRANSIENT_COOLDOWN_MS = 20_000L
+        private const val BASE_TRANSIENT_COOLDOWN_MS = 15_000L
+        private const val MAX_TRANSIENT_COOLDOWN_MS = 120_000L
         private const val BASE_RATE_LIMIT_COOLDOWN_MS = 60_000L
-        private const val MAX_COOLDOWN_MS = 10L * 60L * 1000L
+        private const val MAX_COOLDOWN_MS = 5L * 60L * 1000L
         private const val NOTIFY_MIN_INTERVAL_MS = 15L * 60L * 1000L
 
         private val SECRET_QUERY_REGEX = Regex(
@@ -202,12 +203,23 @@ class ProviderHealthMonitor(
         stateMutex.withLock {
             persistedStates.forEach { entity ->
                 val domain = entity.toDomain()
-                // Clear stale Checking badges across restarts
-                val normalized = if (domain.status == ProviderHealthStatus.Checking) {
-                    domain.copy(status = ProviderHealthStatus.Operational)
-                } else {
-                    domain
+                // Clear stale transient outages, checking badges, and expired cooldowns across app restarts
+                val normalizedStatus = when (domain.status) {
+                    ProviderHealthStatus.Checking,
+                    ProviderHealthStatus.TemporarilyUnavailable,
+                    ProviderHealthStatus.Degraded,
+                    ProviderHealthStatus.RateLimited -> ProviderHealthStatus.Operational
+                    else -> domain.status
                 }
+                val normalized = domain.copy(
+                    status = normalizedStatus,
+                    consecutiveFailures = 0,
+                    cooldownUntilMs = 0L,
+                    searchAvailable = normalizedStatus != ProviderHealthStatus.Disabled,
+                    streamAvailable = normalizedStatus != ProviderHealthStatus.Disabled,
+                    downloadAvailable = normalizedStatus != ProviderHealthStatus.Disabled,
+                    statusNote = ""
+                )
                 stateMap.putIfAbsent(domain.providerId, normalized)
             }
             publishStatesLocked()
@@ -226,16 +238,17 @@ class ProviderHealthMonitor(
                     val initialStatus = if (!enabled) {
                         ProviderHealthStatus.Disabled
                     } else {
-                        existing?.status?.takeUnless { it == ProviderHealthStatus.Disabled }
-                            ?: ProviderHealthStatus.Operational
+                        ProviderHealthStatus.Operational
                     }
                     stateMap[def.providerId] = existing?.copy(
                         displayName = def.displayName,
                         status = initialStatus,
-                        searchAvailable = enabled && def.searchSupported && existing.searchAvailable,
-                        streamAvailable = enabled && def.streamSupported && existing.streamAvailable,
-                        downloadAvailable = enabled && def.downloadSupported && existing.downloadAvailable,
-                        statusNote = if (!enabled) def.disabledReason() else existing.statusNote
+                        searchAvailable = enabled && def.searchSupported,
+                        streamAvailable = enabled && def.streamSupported,
+                        downloadAvailable = enabled && def.downloadSupported,
+                        consecutiveFailures = 0,
+                        cooldownUntilMs = 0L,
+                        statusNote = if (!enabled) def.disabledReason() else ""
                     ) ?: ProviderCapabilityStatus(
                         providerId = def.providerId,
                         displayName = def.displayName,
@@ -275,6 +288,63 @@ class ProviderHealthMonitor(
         return current.cooldownUntilMs > clockMs() &&
             (current.status == ProviderHealthStatus.RateLimited ||
                 current.status == ProviderHealthStatus.TemporarilyUnavailable)
+    }
+
+    fun clearProviderCooldownImmediate(providerId: String, includeYtmClients: Boolean = false) {
+        val now = clockMs()
+        val targets = stateMap.keys.filter { key ->
+            key == providerId ||
+                (providerId == "YOUTUBE_MUSIC" && key == "YOUTUBE_MUSIC_STREAM") ||
+                (includeYtmClients && (key.startsWith("YTM_CLIENT_") || key.startsWith("YTM_STREAM_")))
+        }
+        var changed = false
+        targets.forEach { key ->
+            val cur = stateMap[key] ?: return@forEach
+            if (cur.status != ProviderHealthStatus.Disabled &&
+                (cur.cooldownUntilMs > now || cur.consecutiveFailures > 0 || cur.status != ProviderHealthStatus.Operational)
+            ) {
+                stateMap[key] = cur.copy(
+                    status = ProviderHealthStatus.Operational,
+                    searchAvailable = key != "YOUTUBE_MUSIC_STREAM" && !key.startsWith("YTM_STREAM_"),
+                    streamAvailable = true,
+                    downloadAvailable = true,
+                    consecutiveFailures = 0,
+                    cooldownUntilMs = 0L,
+                    statusNote = "Manual retry"
+                )
+                changed = true
+            }
+        }
+        if (changed) {
+            _providerStatuses.value = stateMap.values.sortedBy { statusSortOrder(it.providerId) }
+        }
+    }
+
+    suspend fun clearProviderCooldown(providerId: String, includeYtmClients: Boolean = false) {
+        stateMutex.withLock {
+            val targets = stateMap.keys.filter { key ->
+                key == providerId ||
+                    (providerId == "YOUTUBE_MUSIC" && key == "YOUTUBE_MUSIC_STREAM") ||
+                    (includeYtmClients && (key.startsWith("YTM_CLIENT_") || key.startsWith("YTM_STREAM_")))
+            }
+            targets.forEach { key ->
+                val cur = stateMap[key] ?: return@forEach
+                if (cur.status != ProviderHealthStatus.Disabled) {
+                    stateMap[key] = cur.copy(
+                        status = ProviderHealthStatus.Operational,
+                        searchAvailable = key != "YOUTUBE_MUSIC_STREAM" && !key.startsWith("YTM_STREAM_"),
+                        streamAvailable = true,
+                        downloadAvailable = true,
+                        consecutiveFailures = 0,
+                        cooldownUntilMs = 0L,
+                        statusNote = "Manual retry"
+                    )
+                }
+            }
+            if (targets.isNotEmpty()) {
+                publishStatesLocked()
+            }
+        }
     }
 
     fun getStatus(providerId: String): ProviderCapabilityStatus? = stateMap[providerId]
@@ -338,35 +408,47 @@ class ProviderHealthMonitor(
 
         stateMutex.withLock {
             val prev = stateMap[providerId]
-            val prevStatus = prev?.status ?: ProviderHealthStatus.Operational
-            val nextConsecutive = if (isDeviceOffline) (prev?.consecutiveFailures ?: 0) else (prev?.consecutiveFailures ?: 0) + 1
+            val nextConsecutive = if (isDeviceOffline || fallbackSucceeded) {
+                prev?.consecutiveFailures ?: 0
+            } else {
+                (prev?.consecutiveFailures ?: 0) + 1
+            }
 
             val nextStatus = when {
-                isDeviceOffline -> prev?.status ?: ProviderHealthStatus.TemporarilyUnavailable
+                isDeviceOffline -> prev?.status ?: ProviderHealthStatus.Degraded
+                fallbackSucceeded -> if (prev?.status == ProviderHealthStatus.Operational || prev == null) {
+                    ProviderHealthStatus.Degraded
+                } else {
+                    prev.status
+                }
                 category == ProviderErrorCategory.Http401 -> ProviderHealthStatus.AuthenticationRequired
                 category == ProviderErrorCategory.Http429 -> ProviderHealthStatus.RateLimited
                 category == ProviderErrorCategory.ApiFormatMismatch ->
                     if (nextConsecutive >= 2) ProviderHealthStatus.Incompatible else ProviderHealthStatus.Degraded
-                nextConsecutive >= 2 -> ProviderHealthStatus.TemporarilyUnavailable
+                nextConsecutive >= 3 -> ProviderHealthStatus.TemporarilyUnavailable
                 else -> ProviderHealthStatus.Degraded
             }
 
             val cooldownMs = when {
-                isDeviceOffline -> 0L
+                isDeviceOffline || fallbackSucceeded -> 0L
                 category == ProviderErrorCategory.Http429 -> {
-                    val explicitMs = retryAfterSeconds?.coerceIn(10L, 600L)?.times(1000L)
+                    val explicitMs = retryAfterSeconds?.coerceIn(10L, 300L)?.times(1000L)
                     explicitMs ?: min(BASE_RATE_LIMIT_COOLDOWN_MS * (1L shl (nextConsecutive - 1).coerceAtMost(3)), MAX_COOLDOWN_MS)
                 }
-                nextConsecutive >= 1 -> {
-                    min(BASE_TRANSIENT_COOLDOWN_MS * (1L shl (nextConsecutive - 1).coerceAtMost(4)), MAX_COOLDOWN_MS)
+                nextConsecutive >= 2 -> {
+                    min(BASE_TRANSIENT_COOLDOWN_MS * (1L shl (nextConsecutive - 2).coerceAtMost(3)), MAX_TRANSIENT_COOLDOWN_MS)
                 }
                 else -> 0L
             }
 
-            val isSearchBroken = nextStatus != ProviderHealthStatus.Operational && operation.contains("search", ignoreCase = true) && nextConsecutive >= 2
-            val isStreamBroken = nextStatus != ProviderHealthStatus.Operational &&
+            val isSearchBroken = !fallbackSucceeded &&
+                nextStatus != ProviderHealthStatus.Operational &&
+                operation.contains("search", ignoreCase = true) &&
+                nextConsecutive >= 3
+            val isStreamBroken = !fallbackSucceeded &&
+                nextStatus != ProviderHealthStatus.Operational &&
                 (operation.contains("stream", ignoreCase = true) || operation.contains("player", ignoreCase = true)) &&
-                nextConsecutive >= 2
+                nextConsecutive >= 3
 
             val updated = ProviderCapabilityStatus(
                 providerId = providerId,
@@ -381,12 +463,14 @@ class ProviderHealthMonitor(
                 lastErrorMessage = sanitized,
                 consecutiveFailures = nextConsecutive,
                 successCount = prev?.successCount ?: 0,
-                failureCount = (prev?.failureCount ?: 0) + if (isDeviceOffline) 0 else 1,
+                failureCount = (prev?.failureCount ?: 0) + if (isDeviceOffline || fallbackSucceeded) 0 else 1,
                 cooldownUntilMs = if (cooldownMs > 0L) now + cooldownMs else 0L,
                 statusNote = if (fallbackSucceeded) "Fallback succeeded" else ""
             )
             stateMap[providerId] = updated
-            notifiedCurrentOutage.remove(providerId)
+            if (!isDeviceOffline && !fallbackSucceeded) {
+                notifiedCurrentOutage.remove(providerId)
+            }
             publishStatesLocked()
             runCatching { dao?.upsertState(ProviderHealthStateEntity.fromDomain(updated)) }
 
@@ -394,7 +478,10 @@ class ProviderHealthMonitor(
                 nextStatus == ProviderHealthStatus.RateLimited ||
                 nextStatus == ProviderHealthStatus.AuthenticationRequired
             if (!isDeviceOffline &&
+                !fallbackSucceeded &&
                 !providerId.startsWith("YTM_CLIENT_") &&
+                !providerId.startsWith("YTM_STREAM_") &&
+                providerId != "YOUTUBE_MUSIC_STREAM" &&
                 severeStatus &&
                 nextConsecutive >= 2 &&
                 notifiedCurrentOutage.add(providerId)
@@ -628,7 +715,9 @@ class ProviderHealthMonitor(
 
     private fun statusSortOrder(id: String): String = when {
         id == "YOUTUBE_MUSIC" -> "00_$id"
+        id == "YOUTUBE_MUSIC_STREAM" -> "00b_$id"
         id.startsWith("YTM_CLIENT_") -> "01_$id"
+        id.startsWith("YTM_STREAM_") -> "01b_$id"
         id == "AUDIUS" -> "02_$id"
         id == "INTERNET_ARCHIVE" -> "03_$id"
         id == "JAMENDO" -> "04_$id"

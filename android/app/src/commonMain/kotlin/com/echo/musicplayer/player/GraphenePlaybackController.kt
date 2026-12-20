@@ -66,6 +66,7 @@ interface GraphenePlaybackController {
     fun play()
     fun pause()
     fun stop()
+    fun dismissAndStop() { stop() }
     fun togglePlayPause()
     fun seekTo(positionMs: Long)
     fun skipToNext()

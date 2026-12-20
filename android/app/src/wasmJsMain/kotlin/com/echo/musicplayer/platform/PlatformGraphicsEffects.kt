@@ -9,3 +9,13 @@ actual fun Modifier.echoFrostBlur(
 ): Modifier = this.graphicsLayer {
     alpha = frostedAlpha.coerceIn(0f, 1f)
 }
+
+actual fun supportsTrueBackdropBlur(): Boolean = false
+
+actual fun Modifier.echoClippedFrostBlur(
+    blurRadiusPx: Float,
+    frostedAlpha: Float
+): Modifier = this.graphicsLayer {
+    alpha = frostedAlpha.coerceIn(0f, 1f)
+    clip = true
+}

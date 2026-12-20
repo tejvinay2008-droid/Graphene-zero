@@ -203,6 +203,38 @@ fun HomeScreen(
 
         // Main Screen Content Container (menu blur handled once by EchoApp root to avoid double RenderEffect pass)
         Box(modifier = Modifier.fillMaxSize()) {
+            val workingRecommended = remember { mutableStateListOf<Track>() }
+            val homeListState = rememberEchoLazyListState(
+                scrollKey = "home_feed",
+                itemCount = 3 + recommendedTracks.size
+            )
+            val homeDragState = rememberEchoDragReorderState(
+                listState = homeListState,
+                headerItemsCount = 3,
+                movableItemsCount = workingRecommended.size,
+                onSwap = { from, to ->
+                    if (from in workingRecommended.indices && to in workingRecommended.indices && from != to) {
+                        workingRecommended.add(to, workingRecommended.removeAt(from))
+                    }
+                },
+                onDragComplete = {
+                    if (selectedShelf == HomeRecommendationShelf.FOR_YOU) {
+                        repository.reorderHomeRecommendedTracks(workingRecommended.toList())
+                    }
+                }
+            )
+            LaunchedEffect(recommendedTracks, selectedShelf, homeDragState.draggedItemKey) {
+                if (homeDragState.draggedItemKey == null) {
+                    workingRecommended.clear()
+                    workingRecommended.addAll(recommendedTracks)
+                }
+            }
+            LaunchedTrackScrollPrefetch(
+                listState = homeListState,
+                tracks = workingRecommended,
+                headerItemsCount = 3
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -211,49 +243,6 @@ fun HomeScreen(
             ) {
                 // Space reserved for the compact top expanding header (76.sdp + status bar inset)
                 Spacer(modifier = Modifier.statusBarsPadding().height(76.dp.sdp))
-
-                if (isSearchActive) {
-                    EchoHomeSearchContent(
-                        currentTrack = currentTrack,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                        onCloseSearch = onCloseSearch,
-                        searchController = homeSearchController,
-                        onlineActionState = onlineActionState,
-                        repository = repository,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                val workingRecommended = remember { mutableStateListOf<Track>() }
-                val homeListState = rememberEchoLazyListState(
-                    scrollKey = "home_feed",
-                    itemCount = 3 + recommendedTracks.size
-                )
-                val homeDragState = rememberEchoDragReorderState(
-                    listState = homeListState,
-                    headerItemsCount = 3,
-                    movableItemsCount = workingRecommended.size,
-                    onSwap = { from, to ->
-                        if (from in workingRecommended.indices && to in workingRecommended.indices && from != to) {
-                            workingRecommended.add(to, workingRecommended.removeAt(from))
-                        }
-                    },
-                    onDragComplete = {
-                        if (selectedShelf == HomeRecommendationShelf.FOR_YOU) {
-                            repository.reorderHomeRecommendedTracks(workingRecommended.toList())
-                        }
-                    }
-                )
-                LaunchedEffect(recommendedTracks, selectedShelf, homeDragState.draggedItemKey) {
-                    if (homeDragState.draggedItemKey == null) {
-                        workingRecommended.clear()
-                        workingRecommended.addAll(recommendedTracks)
-                    }
-                }
-                LaunchedTrackScrollPrefetch(
-                    listState = homeListState,
-                    tracks = workingRecommended,
-                    headerItemsCount = 3
-                )
 
                 // 2. Scrollable Body: Featured Card, Split Row, Recommendations Song List
                 LazyColumn(
@@ -394,31 +383,54 @@ fun HomeScreen(
                         )
                     }
 
-                    item {
-                        // Bottom spacing to ensure song list clears mini-player + navigation bar inset cleanly
-                        Spacer(modifier = Modifier.height(88.dp.sdp + navBottomPadding))
+                    item(key = "home_bottom_spacer", contentType = "home_spacer") {
+                        // Bottom spacing to ensure song list clears persistent floating mini-player + bottom nav bar
+                        val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
+                        Spacer(modifier = Modifier.height(maxOf(84.dp.sdp, extraBottomBar) + navBottomPadding))
                     }
                 }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isSearchActive,
+                enter = androidx.compose.animation.fadeIn(
+                    androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                ) + androidx.compose.animation.scaleIn(
+                    initialScale = 0.98f,
+                    animationSpec = androidx.compose.animation.core.spring(0.88f, 480f)
+                ),
+                exit = androidx.compose.animation.fadeOut(
+                    androidx.compose.animation.core.tween(170, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                ) + androidx.compose.animation.scaleOut(
+                    targetScale = 0.98f,
+                    animationSpec = androidx.compose.animation.core.tween(170)
+                ),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    com.echo.musicplayer.ui.components.EchoSearchFrostBlurBackdrop(
+                        currentTrack = currentTrack,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .echoHorizontalCutoutPadding(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Spacer(modifier = Modifier.statusBarsPadding().height(76.dp.sdp))
+                        EchoHomeSearchContent(
+                            currentTrack = currentTrack,
+                            onOpenNowPlaying = onOpenNowPlaying,
+                            onCloseSearch = onCloseSearch,
+                            searchController = homeSearchController,
+                            onlineActionState = onlineActionState,
+                            repository = repository,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
-
-            // 6. Fixed Bottom Mini-Player (driven strictly by real currentTrack)
-            val matchedTrack = allTracks.firstOrNull { it.id == currentTrack.id } ?: effectiveCurrentTrack
-            val miniPlayerTrack = remember(matchedTrack, favoriteIds) {
-                matchedTrack.copy(isFavorite = repository.isFavorite(matchedTrack) || matchedTrack.isFavorite)
-            }
-
-            HomeMiniPlayer(
-                track = miniPlayerTrack,
-                isPlaying = isPlaying,
-                progress = progress,
-                onPlayPauseClick = onPlayPauseClick,
-                onPreviousClick = onPreviousClick,
-                onNextClick = onNextClick,
-                onBarClick = onMiniPlayerClick,
-                onToggleFavorite = { repository.toggleFavorite(miniPlayerTrack.id, miniPlayerTrack) },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
 
         EchoOnlineActionDialogs(

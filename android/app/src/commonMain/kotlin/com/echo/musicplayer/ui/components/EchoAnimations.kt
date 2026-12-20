@@ -84,7 +84,7 @@ object EchoAnimSpecs {
 
     val snappyFloatSpring = spring<Float>(
         dampingRatio = 0.88f,
-        stiffness = 400f
+        stiffness = 480f
     )
 
     val snappyMicroSpring = spring<Float>(
@@ -92,11 +92,22 @@ object EchoAnimSpecs {
         stiffness = 500f
     )
 
+    val pressBounceSpring = spring<Float>(
+        dampingRatio = 0.72f,
+        stiffness = 700f
+    )
+
     val snappyOffsetSpring = spring<IntOffset>(
         dampingRatio = 0.88f,
-        stiffness = 400f
+        stiffness = 480f
     )
 }
+
+/**
+ * Shared transition-busy flag provided by [EchoApp] while non-adjacent tabs,
+ * pager glides, or fullscreen sheets settle (~180ms), pausing background prefetch/samplers.
+ */
+val LocalEchoTransitionBusy = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
  * Non-blocking, velocity-preserving tactile pick-up animation controller for song list and queue rows.
@@ -221,7 +232,7 @@ fun Modifier.echoPressScale(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = EchoAnimSpecs.snappyMicroSpring,
+        animationSpec = EchoAnimSpecs.pressBounceSpring,
         label = "echoPressScale"
     )
     this.graphicsLayer {

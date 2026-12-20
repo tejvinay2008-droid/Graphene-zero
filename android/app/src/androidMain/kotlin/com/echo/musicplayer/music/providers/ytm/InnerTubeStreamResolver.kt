@@ -86,6 +86,7 @@ class InnerTubeStreamResolver(
         )
     private val failedClientsByTrack = ConcurrentHashMap<String, MutableSet<String>>()
     private val failedItagsByTrack = ConcurrentHashMap<String, MutableSet<Int>>()
+    private val failedClientItagsByTrack = ConcurrentHashMap<String, MutableSet<Pair<String, Int>>>()
 
     private val remoteResolverClient: OkHttpClient by lazy {
         clientManager.httpClient.newBuilder()
@@ -110,7 +111,7 @@ class InnerTubeStreamResolver(
         val removedVideo = resolvedStreamCache.remove(StreamCacheKey(clean, true))
         val usedWebRemix = removedAudio?.stream?.clientLabel?.startsWith("WEB_REMIX") == true ||
             removedVideo?.stream?.clientLabel?.startsWith("WEB_REMIX") == true
-        if (usedWebRemix || (removedAudio == null && removedVideo == null)) {
+        if (usedWebRemix) {
             streamCipherBridge?.invalidateSession()
         }
     }
@@ -120,6 +121,7 @@ class InnerTubeStreamResolver(
         if (clean.isEmpty()) return
         failedClientsByTrack.remove(clean)
         failedItagsByTrack.remove(clean)
+        failedClientItagsByTrack.remove(clean)
         resolvedStreamCache.remove(StreamCacheKey(clean, false))
         resolvedStreamCache.remove(StreamCacheKey(clean, true))
     }
@@ -127,21 +129,33 @@ class InnerTubeStreamResolver(
     fun markClientFailed(trackId: String, clientLabel: String, failedItag: Int = 0) {
         val clean = trackId.trim()
         if (clean.isEmpty()) return
-        if (clientLabel.isNotBlank()) {
-            val baseClient = clientLabel.substringBefore('+')
-            failedClientsByTrack.getOrPut(clean) { java.util.Collections.synchronizedSet(mutableSetOf()) }
-                .apply {
-                    add(clientLabel)
-                    add(baseClient)
-                }
-        }
+        val baseClient = clientLabel.substringBefore('+').trim()
+        val pairSet = if (baseClient.isNotBlank()) {
+            failedClientItagsByTrack.getOrPut(clean) { java.util.Collections.synchronizedSet(mutableSetOf()) }.apply {
+                add(baseClient to failedItag)
+            }
+        } else null
         if (failedItag > 0) {
             failedItagsByTrack.getOrPut(clean) { java.util.Collections.synchronizedSet(mutableSetOf()) }
                 .add(failedItag)
         }
+        if (clientLabel.isNotBlank()) {
+            val isVideoCandidateFailure = clientLabel.contains("adaptive-merged") || clientLabel.contains("+video")
+            val failCountForBase = pairSet?.count { it.first == baseClient } ?: 0
+            // Exclude the whole client for this track on API-level rejections (itag == 0),
+            // audio-mode failures, or repeated format failures on the same client.
+            // Video-only itag rejections (e.g. 136/18) still allow the same client to serve audio.
+            if (failedItag <= 0 || !isVideoCandidateFailure || failCountForBase >= 2) {
+                failedClientsByTrack.getOrPut(clean) { java.util.Collections.synchronizedSet(mutableSetOf()) }
+                    .apply {
+                        add(clientLabel)
+                        add(baseClient)
+                    }
+            }
+        }
         resolvedStreamCache.remove(StreamCacheKey(clean, false))
         resolvedStreamCache.remove(StreamCacheKey(clean, true))
-        if (clientLabel.startsWith("WEB_REMIX") || clientLabel.startsWith("MWEB")) {
+        if (clientLabel.startsWith("WEB_REMIX")) {
             streamCipherBridge?.invalidateSession()
         }
     }
@@ -157,6 +171,7 @@ class InnerTubeStreamResolver(
         }
         failedClientsByTrack.keys.removeIf { it != clean }
         failedItagsByTrack.keys.removeIf { it != clean }
+        failedClientItagsByTrack.keys.removeIf { it != clean }
     }
 
     suspend fun resolveFreshStream(
@@ -195,13 +210,14 @@ class InnerTubeStreamResolver(
                             candidateArtist = cand.artistName
                         )
                 }
-            } else {
-                candidates.firstOrNull { YOUTUBE_ID_REGEX.matches(it.id) }
-            }
+            } else null
             matched?.id ?: rawClean
         } else {
             rawClean
         }
+
+        val excludedForTrack = failedClientsByTrack[cleanId].orEmpty()
+        val excludedPairsForTrack = failedClientItagsByTrack[cleanId].orEmpty()
 
         val cacheKey = StreamCacheKey(cleanId, preferVideo)
         val now = System.currentTimeMillis()
@@ -210,7 +226,11 @@ class InnerTubeStreamResolver(
             val safeExpiryDeadline = (cached.expiresAtMs - STREAM_EXPIRY_SAFETY_MARGIN_MS)
             val withinTtl = (now - cached.cachedAtMs) <= STREAM_CACHE_TTL_MS
             val validUrl = cached.stream.url.startsWith("https://") || cached.stream.url.startsWith("http://")
+            val cachedBaseClient = cached.stream.clientLabel.substringBefore('+')
+            val notFailedForTrack = cachedBaseClient !in excludedForTrack &&
+                (cachedBaseClient to cached.stream.itag) !in excludedPairsForTrack
             if (validUrl &&
+                notFailedForTrack &&
                 cached.key.videoId == cleanId &&
                 cached.key.preferVideo == preferVideo &&
                 now < safeExpiryDeadline &&
@@ -222,8 +242,7 @@ class InnerTubeStreamResolver(
             resolvedStreamCache.remove(cacheKey)
         }
 
-        logVideoDebug("Resolving fresh stream videoId=$cleanId preferVideo=$preferVideo excluded=$failedClientsByTrack excludedItags=$failedItagsByTrack")
-        val excludedForTrack = failedClientsByTrack[cleanId].orEmpty()
+        logVideoDebug("Resolving fresh stream videoId=$cleanId preferVideo=$preferVideo excluded=$excludedForTrack excludedPairs=$excludedPairsForTrack")
 
         tryResolveFromRemoteBackend(cleanId, preferVideo)?.let { remoteStream ->
             clientManager.reportAggregateProviderOutcome("stream_resolve", succeeded = true)
@@ -257,13 +276,13 @@ class InnerTubeStreamResolver(
                         requireVideoOnly = requireVideoOnly,
                         onAudioFallback = onAudioFallback
                     )
-                    InnerTubeClientManager.MWEB_CLIENT_NAME -> tryWebClientWithPoT(
+                    InnerTubeClientManager.MWEB_CLIENT_NAME -> requestPlayerStream(
                         spec = spec,
-                        originBase = if (clientManager.isRemoteProductionEndpoint()) "https://m.youtube.com/" else clientManager.normalizedBase(playerBaseUrl),
                         videoId = targetVideoId,
                         preferVideo = wantVideo,
                         requireVideoOnly = requireVideoOnly,
-                        onAudioFallback = onAudioFallback
+                        onAudioFallback = onAudioFallback,
+                        webOriginBase = if (clientManager.isRemoteProductionEndpoint()) "https://m.youtube.com/" else clientManager.normalizedBase(playerBaseUrl)
                     )
                     else -> requestPlayerStream(
                         spec = spec,
@@ -469,8 +488,11 @@ class InnerTubeStreamResolver(
         videoId: String,
         preferVideo: Boolean = false,
         requireVideoOnly: Boolean = false,
-        onAudioFallback: ((YouTubeMusicCatalogProvider.ResolvedAudioStream) -> Unit)? = null
+        onAudioFallback: ((YouTubeMusicCatalogProvider.ResolvedAudioStream) -> Unit)? = null,
+        webOriginBase: String? = null
     ): AppResult<YouTubeMusicCatalogProvider.ResolvedAudioStream?> {
+        // Non-web mobile clients (ANDROID_VR, IOS, ANDROID) must never attach WEB_REMIX serviceIntegrityDimensions,
+        // web PoT tokens, or web-session signatureTimestamp.
         val payload = buildJsonObject {
             put("context", buildJsonObject {
                 put("client", buildJsonObject {
@@ -492,14 +514,21 @@ class InnerTubeStreamResolver(
             put("racyCheckOk", true)
         }.toString()
 
+        val webBase = webOriginBase?.let { clientManager.normalizedBase(it) }
+        val webBaseNoSlash = webBase?.trimEnd('/')
+        val extraClientHeaders = if (webBase != null && webBaseNoSlash != null) {
+            mapOf("Origin" to webBaseNoSlash, "Referer" to webBase)
+        } else emptyMap()
         val headers = buildMap {
             put("User-Agent", spec.userAgent)
             put("Content-Type", "application/json; charset=UTF-8")
             put("Accept", "application/json")
             put("X-YouTube-Client-Name", spec.clientHeaderId)
             put("X-YouTube-Client-Version", spec.clientVersion)
+            putAll(extraClientHeaders)
         }
-        val url = "${clientManager.normalizedBase(playerBaseUrl)}youtubei/v1/player?prettyPrint=false"
+        val requestBase = webBase ?: clientManager.normalizedBase(playerBaseUrl)
+        val url = "${requestBase}youtubei/v1/player?prettyPrint=false"
         val root = when (val res = clientManager.executePostJson(url, payload, headers, client = clientManager.playerApiClient)) {
             is AppResult.Success -> res.data
             is AppResult.Error -> {
@@ -514,7 +543,7 @@ class InnerTubeStreamResolver(
             spec = spec,
             videoId = videoId,
             activeUserAgent = spec.userAgent,
-            extraHeaders = emptyMap(),
+            extraHeaders = extraClientHeaders,
             clientLabelPrefix = spec.clientName,
             preferVideo = preferVideo,
             requireVideoOnly = requireVideoOnly,
@@ -534,9 +563,13 @@ class InnerTubeStreamResolver(
     ): AppResult<YouTubeMusicCatalogProvider.ResolvedAudioStream?> {
         val bridge = streamCipherBridge ?: return AppResult.Success(null)
         val session = bridge.getSession() ?: return AppResult.Success(null)
+        // Bind visitorData, poToken, and signatureTimestamp strictly to the client that minted them.
+        if (!spec.requiresWebPo || session.clientName != spec.clientName) {
+            return AppResult.Success(null)
+        }
         val sessionPoToken = session.sessionPoToken
         val contentPoToken = bridge.mintContentToken(videoId)?.takeIf { it.isNotBlank() } ?: sessionPoToken
-        val activeUserAgent = if (spec.clientName == InnerTubeClientManager.MWEB_CLIENT_NAME) spec.userAgent else session.userAgent
+        val activeUserAgent = session.userAgent
 
         val payload = buildJsonObject {
             put("context", buildJsonObject {
@@ -667,13 +700,18 @@ class InnerTubeStreamResolver(
         }
 
         val excludedItags = failedItagsByTrack[videoId].orEmpty()
+        val excludedClientItags = failedClientItagsByTrack[videoId].orEmpty()
+        fun isFormatExcluded(itag: Int): Boolean =
+            itag > 0 && (itag in excludedItags || (spec.clientName to itag) in excludedClientItags)
 
         suspend fun resolveCandidateUrl(obj: JsonObject): String {
             val rawDirect = obj.str("url")?.trim().orEmpty()
             val hasCipher = !obj.str("signatureCipher").isNullOrBlank() || !obj.str("cipher").isNullOrBlank()
             val needsCipher = rawDirect.isEmpty() || (forceCipherIfNeeded && (hasCipher || rawDirect.contains("&n=")))
             val baseResolved = if (needsCipher) {
-                streamCipherBridge?.decipherFormat(obj)?.trim().orEmpty().ifEmpty { rawDirect }
+                runCatching { streamCipherBridge?.decipherFormat(obj)?.trim().orEmpty() }
+                    .getOrDefault("")
+                    .ifEmpty { rawDirect }
             } else {
                 rawDirect
             }
@@ -692,7 +730,7 @@ class InnerTubeStreamResolver(
                 if (obj.arr("drmFamilies")?.isNotEmpty() == true) return@mapNotNull null
                 val mime = obj.str("mimeType")?.lowercase().orEmpty()
                 val itag = obj["itag"]?.jsonPrimitive?.intOrNull ?: 0
-                if (itag in excludedItags) return@mapNotNull null
+                if (isFormatExcluded(itag)) return@mapNotNull null
                 val hasAudioTrack = !obj.str("audioQuality").isNullOrBlank() ||
                     (obj["audioChannels"]?.jsonPrimitive?.intOrNull ?: 0) > 0 ||
                     itag == 18 || itag == 22
@@ -735,7 +773,7 @@ class InnerTubeStreamResolver(
             val adaptiveVideos = adaptiveAll.filter { obj ->
                 if (obj.arr("drmFamilies")?.isNotEmpty() == true) return@filter false
                 val itag = obj["itag"]?.jsonPrimitive?.intOrNull ?: 0
-                if (itag in excludedItags) return@filter false
+                if (isFormatExcluded(itag)) return@filter false
                 val mime = obj.str("mimeType")?.lowercase().orEmpty()
                 mime.startsWith("video/mp4") || mime.startsWith("video/webm")
             }.sortedByDescending { obj ->
@@ -752,7 +790,7 @@ class InnerTubeStreamResolver(
             val adaptiveAudios = adaptiveAll.filter { obj ->
                 if (obj.arr("drmFamilies")?.isNotEmpty() == true) return@filter false
                 val itag = obj["itag"]?.jsonPrimitive?.intOrNull ?: 0
-                if (itag in excludedItags) return@filter false
+                if (isFormatExcluded(itag)) return@filter false
                 obj.str("mimeType").orEmpty().lowercase().startsWith("audio/")
             }.sortedByDescending { obj ->
                 val itag = obj["itag"]?.jsonPrimitive?.intOrNull ?: 0
@@ -817,7 +855,7 @@ class InnerTubeStreamResolver(
             val obj = el as? JsonObject ?: return@mapNotNull null
             if (obj.arr("drmFamilies")?.isNotEmpty() == true) return@mapNotNull null
             val itag = obj["itag"]?.jsonPrimitive?.intOrNull ?: 0
-            if (itag in excludedItags) return@mapNotNull null
+            if (isFormatExcluded(itag)) return@mapNotNull null
             val mime = obj.str("mimeType")?.lowercase().orEmpty()
             if (!mime.startsWith("audio/")) return@mapNotNull null
             obj
@@ -857,7 +895,7 @@ class InnerTubeStreamResolver(
                 if (obj.arr("drmFamilies")?.isNotEmpty() == true) return@mapNotNull null
                 val mime = obj.str("mimeType").orEmpty().lowercase()
                 val itag = obj["itag"]?.jsonPrimitive?.intOrNull ?: 0
-                if (itag in excludedItags || !mime.startsWith("video/mp4")) return@mapNotNull null
+                if (isFormatExcluded(itag) || !mime.startsWith("video/mp4")) return@mapNotNull null
                 if (itag != 18 && itag != 22 && obj.str("audioQuality").isNullOrBlank()) return@mapNotNull null
                 obj
             }?.sortedByDescending { if ((it["itag"]?.jsonPrimitive?.intOrNull ?: 0) == 18) 100 else 50 }.orEmpty()
@@ -931,17 +969,28 @@ class InnerTubeStreamResolver(
                 }
                 val audioUrl = root.str("audioUrl")?.trim().orEmpty()
                 val videoUrl = root.str("videoUrl")?.trim().orEmpty()
+                val isMuxed = root["isMuxed"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
                 val useVideo = preferVideo && videoUrl.startsWith("http")
                 val chosenUrl = if (useVideo) videoUrl else audioUrl.ifBlank { videoUrl }
                 if (!chosenUrl.startsWith("http")) return@use null
                 val extraHeaders = buildMap<String, String> {
                     root.obj("headers")?.forEach { (k, v) ->
                         val strVal = (v as? JsonPrimitive)?.contentOrNull?.trim()
-                        if (!strVal.isNullOrBlank()) put(k, strVal)
+                        if (!strVal.isNullOrBlank() &&
+                            !k.equals("Cookie", ignoreCase = true) &&
+                            !k.equals("Set-Cookie", ignoreCase = true) &&
+                            !k.equals("Authorization", ignoreCase = true)
+                        ) {
+                            put(k, strVal)
+                        }
                     }
                 }
                 val ua = extraHeaders.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
                     ?: com.echo.musicplayer.network.NetworkConfig.USER_AGENT
+                val needCompanionAudio = useVideo &&
+                    !isMuxed &&
+                    audioUrl.startsWith("http") &&
+                    audioUrl != videoUrl
                 YouTubeMusicCatalogProvider.ResolvedAudioStream(
                     url = chosenUrl,
                     userAgent = ua,
@@ -950,6 +999,10 @@ class InnerTubeStreamResolver(
                     extraHeaders = extraHeaders,
                     clientLabel = "remote-resolver",
                     videoId = videoId,
+                    companionAudioUrl = if (needCompanionAudio) audioUrl else null,
+                    companionAudioMimeType = if (needCompanionAudio) "audio/mp4" else null,
+                    companionAudioUserAgent = if (needCompanionAudio) ua else null,
+                    companionAudioHeaders = if (needCompanionAudio) extraHeaders else emptyMap(),
                     forceAudioOnly = !useVideo
                 )
             }

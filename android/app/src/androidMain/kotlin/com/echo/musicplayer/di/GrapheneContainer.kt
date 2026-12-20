@@ -33,6 +33,7 @@ import com.echo.musicplayer.music.providers.ytm.YouTubeMusicCatalogProvider
 import com.echo.musicplayer.music.providers.ytm.YouTubeStreamCipherBridge
 import com.echo.musicplayer.music.health.ProviderHealthMonitor
 import com.echo.musicplayer.music.health.PublicRepoUpdateChecker
+import com.echo.musicplayer.music.update.AndroidAppUpdateManager
 import com.echo.musicplayer.music.domain.ProviderErrorCategory
 import com.echo.musicplayer.music.search.HomeRecommendationService
 import com.echo.musicplayer.music.search.OnlineSearchRepository
@@ -97,6 +98,7 @@ object GrapheneContainer {
         GrapheneServices.musicDownloadManager = musicDownloadManager
         GrapheneServices.playlistImporter = playlistImportService
         GrapheneServices.providerDiagnosticsBridge = providerHealthMonitor
+        GrapheneServices.appUpdateBridge = appUpdateManager
         registerHealthProbes()
         providerHealthMonitor.startMonitoring()
         GrapheneServices.tasteOnboardingBridge = object : TasteOnboardingBridge {
@@ -203,6 +205,14 @@ object GrapheneContainer {
         )
     }
 
+    val appUpdateManager: AndroidAppUpdateManager by lazy {
+        AndroidAppUpdateManager(
+            context = requireContext(),
+            httpClient = metadataOkHttpClient,
+            dispatchers = dispatchers
+        )
+    }
+
     private fun registerHealthProbes() {
         providerHealthMonitor.registerDefaultProviders(
             listOf(
@@ -213,9 +223,22 @@ object GrapheneContainer {
                     streamSupported = true,
                     downloadSupported = true,
                     probe = {
-                        when (val res = youtubeMusicCatalogProvider.searchTracks("music", limit = 1, offset = 0)) {
+                        val initialRes = youtubeMusicCatalogProvider.searchTracks("music", limit = 1, offset = 0)
+                        val resolvedRes = when {
+                            initialRes is com.echo.musicplayer.core.AppResult.Success && initialRes.data.items.isEmpty() -> {
+                                youtubeMusicCatalogProvider.clientManager.invalidateVisitorData()
+                                youtubeMusicCatalogProvider.searchTracks("trending", limit = 1, offset = 0)
+                            }
+                            initialRes is com.echo.musicplayer.core.AppResult.Error &&
+                                initialRes.error !is com.echo.musicplayer.core.NetworkError.Offline -> {
+                                youtubeMusicCatalogProvider.clientManager.invalidateVisitorData()
+                                youtubeMusicCatalogProvider.searchTracks("music", limit = 1, offset = 0)
+                            }
+                            else -> initialRes
+                        }
+                        when (resolvedRes) {
                             is com.echo.musicplayer.core.AppResult.Success -> {
-                                if (res.data.items.isNotEmpty()) {
+                                if (resolvedRes.data.items.isNotEmpty()) {
                                     ProviderHealthMonitor.ProbeOutcome.Healthy("Search API operational")
                                 } else {
                                     ProviderHealthMonitor.ProbeOutcome.Failed(
@@ -225,8 +248,8 @@ object GrapheneContainer {
                                 }
                             }
                             is com.echo.musicplayer.core.AppResult.Error -> {
-                                val (cat, code) = ProviderHealthMonitor.classifyNetworkError(res.error, res.throwable)
-                                ProviderHealthMonitor.ProbeOutcome.Failed(cat, code, res.error.userMessage)
+                                val (cat, code) = ProviderHealthMonitor.classifyNetworkError(resolvedRes.error, resolvedRes.throwable)
+                                ProviderHealthMonitor.ProbeOutcome.Failed(cat, code, resolvedRes.error.userMessage)
                             }
                             com.echo.musicplayer.core.AppResult.Loading ->
                                 ProviderHealthMonitor.ProbeOutcome.Healthy()
@@ -360,11 +383,23 @@ object GrapheneContainer {
         title: String,
         artist: String
     ): YouTubeMusicCatalogProvider.ResolvedAudioStream? = withTimeoutOrNull(4_500L) {
-        val cleanQuery = listOf(ControlledFallbackManager.normalizeTitleOrArtist(title), ControlledFallbackManager.normalizeTitleOrArtist(artist))
+        val rawTitle = title.trim()
+        val rawArtist = artist.trim()
+        val (effectiveTitle, effectiveArtist) = if (rawArtist.isBlank() && rawTitle.contains(" - ")) {
+            val splitArtist = rawTitle.substringBefore(" - ").trim()
+            val splitTitle = rawTitle.substringAfter(" - ").trim()
+            if (splitArtist.isNotBlank() && splitTitle.isNotBlank()) splitTitle to splitArtist else rawTitle to rawArtist
+        } else {
+            rawTitle to rawArtist
+        }
+        val cleanQuery = listOf(
+            ControlledFallbackManager.normalizeTitleOrArtist(effectiveTitle),
+            ControlledFallbackManager.normalizeTitleOrArtist(effectiveArtist)
+        )
             .filter { it.isNotBlank() }
             .joinToString(" ")
-            .ifBlank { title.trim() }
-        if (cleanQuery.isBlank() || artist.isBlank()) return@withTimeoutOrNull null
+            .ifBlank { effectiveTitle }
+        if (cleanQuery.isBlank() || effectiveArtist.isBlank()) return@withTimeoutOrNull null
         val candidates = listOf(audiusProvider, archiveProvider, jamendoProvider)
             .filter { it.isConfigured && !providerHealthMonitor.isInCooldown(it.source.name) }
 
@@ -389,8 +424,8 @@ object GrapheneContainer {
                     val exactMatch = tracks.firstOrNull { cand ->
                         cand.isFullTrackStreamAllowed &&
                             ControlledFallbackManager.isStrictTrackMatch(
-                                expectedTitle = title,
-                                expectedArtist = artist,
+                                expectedTitle = effectiveTitle,
+                                expectedArtist = effectiveArtist,
                                 candidateTitle = cand.title,
                                 candidateArtist = cand.artistName,
                                 candidateDurationMs = cand.durationMs

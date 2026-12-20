@@ -62,8 +62,8 @@ actual fun rememberVideoAmbientSample(enabled: Boolean): State<VideoAmbientSampl
             val tv = ActiveVideoTextureSampler.currentTextureView()
             if (hasVideo && tv != null && tv.isAttachedToWindow && tv.isAvailable && tv.width > 0 && tv.height > 0) {
                 val frame = runCatching {
-                    // Ultra-small 24x14 GPU readback (~336 pixels) keeps rendering completely lock-free & smooth
-                    tv.getBitmap(24, 14)
+                    // Ultra-small 32x18 GPU readback keeps rendering completely lock-free & smooth
+                    tv.getBitmap(32, 18)
                 }.getOrNull()
                 if (frame != null) {
                     val palette = withContext(Dispatchers.Default) {
@@ -75,7 +75,7 @@ actual fun rememberVideoAmbientSample(enabled: Boolean): State<VideoAmbientSampl
                     )
                 }
             }
-            delay(420L)
+            delay(280L)
         }
     }
 

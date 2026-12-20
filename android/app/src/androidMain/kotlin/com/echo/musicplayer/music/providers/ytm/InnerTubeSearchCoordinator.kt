@@ -167,6 +167,15 @@ class InnerTubeSearchCoordinator(
         if (parsedTracks.isEmpty() && terminalError != null &&
             (terminalError.error is NetworkError.Offline || ControlledFallbackManager.shouldStopSearchFallback(terminalError.error))
         ) {
+            clientManager.reportAggregateProviderOutcome("search", succeeded = false, error = terminalError.error)
+            return@withContext terminalError
+        }
+
+        val anyCallSucceeded = result is AppResult.Success || topCardRes is AppResult.Success
+        if (parsedTracks.isNotEmpty() || anyCallSucceeded) {
+            clientManager.reportAggregateProviderOutcome("search", succeeded = true)
+        } else if (terminalError != null) {
+            clientManager.reportAggregateProviderOutcome("search", succeeded = false, error = terminalError.error)
             return@withContext terminalError
         }
 
@@ -277,6 +286,15 @@ class InnerTubeSearchCoordinator(
         if (parsedVideos.isEmpty() && terminalError != null &&
             (terminalError.error is NetworkError.Offline || ControlledFallbackManager.shouldStopSearchFallback(terminalError.error))
         ) {
+            clientManager.reportAggregateProviderOutcome("search_videos", succeeded = false, error = terminalError.error)
+            return@withContext terminalError
+        }
+
+        val anyVideoCallSucceeded = primaryRes is AppResult.Success || boostedRes is AppResult.Success
+        if (parsedVideos.isNotEmpty() || anyVideoCallSucceeded) {
+            clientManager.reportAggregateProviderOutcome("search_videos", succeeded = true)
+        } else if (terminalError != null) {
+            clientManager.reportAggregateProviderOutcome("search_videos", succeeded = false, error = terminalError.error)
             return@withContext terminalError
         }
 
@@ -340,6 +358,13 @@ class InnerTubeSearchCoordinator(
         }
 
         if (parsed.isEmpty() && terminalError != null && ControlledFallbackManager.shouldStopSearchFallback(terminalError.error)) {
+            clientManager.reportAggregateProviderOutcome("search_artists", succeeded = false, error = terminalError.error)
+            return@withContext terminalError
+        }
+        if (parsed.isNotEmpty() || res is AppResult.Success) {
+            clientManager.reportAggregateProviderOutcome("search_artists", succeeded = true)
+        } else if (terminalError != null) {
+            clientManager.reportAggregateProviderOutcome("search_artists", succeeded = false, error = terminalError.error)
             return@withContext terminalError
         }
         val bounded = if (limit > 0 && parsed.size > limit) parsed.take(limit) else parsed
@@ -402,6 +427,13 @@ class InnerTubeSearchCoordinator(
         }
 
         if (parsed.isEmpty() && terminalError != null && ControlledFallbackManager.shouldStopSearchFallback(terminalError.error)) {
+            clientManager.reportAggregateProviderOutcome("search_albums", succeeded = false, error = terminalError.error)
+            return@withContext terminalError
+        }
+        if (parsed.isNotEmpty() || res is AppResult.Success) {
+            clientManager.reportAggregateProviderOutcome("search_albums", succeeded = true)
+        } else if (terminalError != null) {
+            clientManager.reportAggregateProviderOutcome("search_albums", succeeded = false, error = terminalError.error)
             return@withContext terminalError
         }
         val bounded = if (limit > 0 && parsed.size > limit) parsed.take(limit) else parsed
@@ -464,6 +496,13 @@ class InnerTubeSearchCoordinator(
         }
 
         if (parsed.isEmpty() && terminalError != null && ControlledFallbackManager.shouldStopSearchFallback(terminalError.error)) {
+            clientManager.reportAggregateProviderOutcome("search_playlists", succeeded = false, error = terminalError.error)
+            return@withContext terminalError
+        }
+        if (parsed.isNotEmpty() || res is AppResult.Success) {
+            clientManager.reportAggregateProviderOutcome("search_playlists", succeeded = true)
+        } else if (terminalError != null) {
+            clientManager.reportAggregateProviderOutcome("search_playlists", succeeded = false, error = terminalError.error)
             return@withContext terminalError
         }
         val bounded = if (limit > 0 && parsed.size > limit) parsed.take(limit) else parsed
@@ -670,7 +709,6 @@ class InnerTubeSearchCoordinator(
         params: String?,
         continuation: String?
     ): AppResult<JsonObject> {
-        val visitorData = clientManager.ensureVisitorData()
         val base = clientManager.normalizedBase(musicBaseUrl)
         val url = if (!continuation.isNullOrBlank()) {
             val encoded = URLEncoder.encode(continuation, "UTF-8")
@@ -679,7 +717,7 @@ class InnerTubeSearchCoordinator(
             "${base}youtubei/v1/search?prettyPrint=false"
         }
 
-        val payload = buildJsonObject {
+        fun buildSearchPayload(visitorData: String?): String = buildJsonObject {
             put("context", clientManager.webRemixContext(visitorData))
             if (continuation.isNullOrBlank()) {
                 put("query", query)
@@ -687,12 +725,19 @@ class InnerTubeSearchCoordinator(
             }
         }.toString()
 
-        val res = clientManager.executePostJson(url, payload, clientManager.webHeaders(visitorData))
+        val initialVisitor = clientManager.ensureVisitorData()
+        var res = clientManager.executePostJson(url, buildSearchPayload(initialVisitor), clientManager.webHeaders(initialVisitor))
+        val firstErrCode = ((res as? AppResult.Error)?.error as? NetworkError.HttpError)?.statusCode
+        if (firstErrCode in listOf(400, 403) && clientManager.isRemoteProductionEndpoint()) {
+            clientManager.invalidateVisitorData()
+            val refreshedVisitor = clientManager.ensureVisitorData()
+            res = clientManager.executePostJson(url, buildSearchPayload(refreshedVisitor), clientManager.webHeaders(refreshedVisitor))
+        }
+
         when (res) {
             is AppResult.Success -> clientManager.reportClientSuccess(InnerTubeClientManager.WEB_REMIX_SPEC, "search")
             is AppResult.Error -> {
                 clientManager.reportClientFailure(InnerTubeClientManager.WEB_REMIX_SPEC, "search", res.error, res.throwable)
-                clientManager.reportAggregateProviderOutcome("search", succeeded = false, error = res.error)
             }
             AppResult.Loading -> Unit
         }
@@ -701,10 +746,26 @@ class InnerTubeSearchCoordinator(
 
     private suspend fun postWebRemixJson(operation: String, url: String, payload: String): AppResult<JsonObject> {
         val visitorData = clientManager.cachedVisitorData ?: clientManager.ensureVisitorData()
-        val res = clientManager.executePostJson(url, payload, clientManager.webHeaders(visitorData))
+        var res = clientManager.executePostJson(url, payload, clientManager.webHeaders(visitorData))
+        val firstErrCode = ((res as? AppResult.Error)?.error as? NetworkError.HttpError)?.statusCode
+        if (firstErrCode in listOf(400, 403) && clientManager.isRemoteProductionEndpoint()) {
+            clientManager.invalidateVisitorData()
+            val refreshedVisitor = clientManager.ensureVisitorData()
+            res = clientManager.executePostJson(url, payload, clientManager.webHeaders(refreshedVisitor))
+        }
         when (res) {
-            is AppResult.Success -> clientManager.reportClientSuccess(InnerTubeClientManager.WEB_REMIX_SPEC, operation)
-            is AppResult.Error -> clientManager.reportClientFailure(InnerTubeClientManager.WEB_REMIX_SPEC, operation, res.error, res.throwable)
+            is AppResult.Success -> {
+                clientManager.reportClientSuccess(InnerTubeClientManager.WEB_REMIX_SPEC, operation)
+                if (operation != "suggestions") {
+                    clientManager.reportAggregateProviderOutcome(operation, succeeded = true)
+                }
+            }
+            is AppResult.Error -> {
+                clientManager.reportClientFailure(InnerTubeClientManager.WEB_REMIX_SPEC, operation, res.error, res.throwable)
+                if (operation != "suggestions" && ControlledFallbackManager.shouldStopSearchFallback(res.error)) {
+                    clientManager.reportAggregateProviderOutcome(operation, succeeded = false, error = res.error)
+                }
+            }
             AppResult.Loading -> Unit
         }
         return res

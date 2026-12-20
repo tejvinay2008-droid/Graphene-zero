@@ -86,7 +86,7 @@ CARDS_SPEC = [
     (
         "card_09.png",
         "WhatsApp Image 2026-12-16 at 6.32.41 PM.jpeg",
-        "Offline-First Library",
+        "Unified Songs Library",
         "Unified songs list with downloaded\nbadges, quick delete & instant playback",
     ),
     (

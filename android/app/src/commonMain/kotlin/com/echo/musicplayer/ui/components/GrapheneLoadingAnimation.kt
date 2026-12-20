@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Animated loading emblem backed by `res/raw/cd_loading_anim.mp4` on Android
- * (muted looping cracked-CD animation with floating musical notes) blended cleanly into `#000000`.
+ * (muted looping spiked-skull animation) blended cleanly into `#000000`.
  */
 @Composable
 fun GrapheneLoadingAnimation(

@@ -17,15 +17,20 @@ enum class ThemeMode(val displayName: String) {
 }
 
 enum class PlayerStyleMode(val displayName: String, val subtitle: String) {
-    CLASSIC_GRID("Classic Grid", "Default grid background"),
-    FROST_BLUR("Frost Blur", "Frosted glass backdrop"),
-    AMBIENT_LIGHT("Ambient Light", "Dynamic artwork glow")
+    CLASSIC_GRID("Default", "Default grid background"),
+    AMBIENT_LIGHT("Ambient Theme", "Dynamic artwork glow"),
+    FROST_BLUR("Frost Blur", "Frosted glass backdrop")
 }
 
 enum class AppStyleMode(val displayName: String, val subtitle: String) {
-    DEFAULT_THEME("Default Theme", "Standard theme surface"),
-    FROST_GLASS_THEME("Frost Blur", "Frosted glass UI"),
-    AMBIENT_THEME("Ambient Theme", "Dynamic artwork glow")
+    DEFAULT_THEME("Default", "Standard theme surface"),
+    AMBIENT_THEME("Ambient Theme", "Dynamic artwork glow"),
+    FROST_GLASS_THEME("Frost Blur", "Frosted glass UI")
+}
+
+enum class SearchIconPosition(val displayName: String, val subtitle: String) {
+    HEADER("Header", "Top expanding header"),
+    BOTTOM("Bottom", "Beside bottom nav bar")
 }
 
 enum class SleepTimerDefault(val minutes: Int, val label: String) {
@@ -82,6 +87,9 @@ class EchoPreferencesManager private constructor() {
 
     private val _appStyleMode = MutableStateFlow(AppStyleMode.DEFAULT_THEME)
     val appStyleMode: StateFlow<AppStyleMode> = _appStyleMode.asStateFlow()
+
+    private val _searchIconPosition = MutableStateFlow(SearchIconPosition.HEADER)
+    val searchIconPosition: StateFlow<SearchIconPosition> = _searchIconPosition.asStateFlow()
 
     // --- Playback Preferences ---
     private val _defaultShuffle = MutableStateFlow(false)
@@ -145,6 +153,9 @@ class EchoPreferencesManager private constructor() {
 
     private val _streamResolverBaseUrl = MutableStateFlow("")
     val streamResolverBaseUrl: StateFlow<String> = _streamResolverBaseUrl.asStateFlow()
+
+    private val _updateManifestUrl = MutableStateFlow("")
+    val updateManifestUrl: StateFlow<String> = _updateManifestUrl.asStateFlow()
 
     private val _providerHealthNotificationsEnabled = MutableStateFlow(true)
     val providerHealthNotificationsEnabled: StateFlow<Boolean> = _providerHealthNotificationsEnabled.asStateFlow()
@@ -275,6 +286,10 @@ class EchoPreferencesManager private constructor() {
             runCatching { AppStyleMode.valueOf(savedAppStyle) }.getOrNull()?.let {
                 _appStyleMode.value = it
             }
+            val savedSearchPosition = PlatformStorage.getString(KEY_SEARCH_ICON_POSITION, SearchIconPosition.HEADER.name)
+            runCatching { SearchIconPosition.valueOf(savedSearchPosition) }.getOrNull()?.let {
+                _searchIconPosition.value = it
+            }
             _defaultShuffle.value = PlatformStorage.getString(KEY_DEFAULT_SHUFFLE, "false") == "true"
             _defaultRepeatMode.value = PlatformStorage.getString(KEY_DEFAULT_REPEAT, "0").toIntOrNull()?.coerceIn(0, 2) ?: 0
             _gaplessPlayback.value = PlatformStorage.getString(KEY_GAPLESS_PLAYBACK, "true") != "false"
@@ -296,6 +311,7 @@ class EchoPreferencesManager private constructor() {
             _aiAutoApplyHighConfidence.value = PlatformStorage.getString(KEY_AI_AUTO_APPLY, "false") == "true"
             _networkWifiOnly.value = PlatformStorage.getString(KEY_WIFI_ONLY, "true") != "false"
             _streamResolverBaseUrl.value = PlatformStorage.getString(KEY_STREAM_RESOLVER_BASE_URL, "").trim()
+            _updateManifestUrl.value = PlatformStorage.getString(KEY_UPDATE_MANIFEST_URL, "").trim()
             _providerHealthNotificationsEnabled.value =
                 PlatformStorage.getString(KEY_PROVIDER_HEALTH_NOTIFICATIONS, "true") != "false"
             _publicRepoUpdateCheckEnabled.value =
@@ -401,6 +417,12 @@ class EchoPreferencesManager private constructor() {
         if (_appStyleMode.value == mode) return
         _appStyleMode.value = mode
         PlatformStorage.setString(KEY_APP_STYLE_MODE, mode.name)
+    }
+
+    fun setSearchIconPosition(position: SearchIconPosition) {
+        if (_searchIconPosition.value == position) return
+        _searchIconPosition.value = position
+        PlatformStorage.setString(KEY_SEARCH_ICON_POSITION, position.name)
     }
 
     fun toggleDefaultShuffle() {
@@ -719,6 +741,12 @@ class EchoPreferencesManager private constructor() {
         PlatformStorage.setString(KEY_STREAM_RESOLVER_BASE_URL, clean)
     }
 
+    fun setUpdateManifestUrl(url: String) {
+        val clean = url.trim()
+        _updateManifestUrl.value = clean
+        PlatformStorage.setString(KEY_UPDATE_MANIFEST_URL, clean)
+    }
+
     fun resetAllPreferences() {
         _themeMode.value = ThemeMode.DARK_MESH
         PlatformStorage.setString(KEY_THEME_MODE, ThemeMode.DARK_MESH.name)
@@ -726,6 +754,7 @@ class EchoPreferencesManager private constructor() {
         _highContrastText.value = false
         _playerStyleMode.value = PlayerStyleMode.CLASSIC_GRID
         _appStyleMode.value = AppStyleMode.DEFAULT_THEME
+        _searchIconPosition.value = SearchIconPosition.HEADER
         _defaultShuffle.value = false
         _defaultRepeatMode.value = 0
         _gaplessPlayback.value = true
@@ -764,6 +793,7 @@ class EchoPreferencesManager private constructor() {
         PlatformStorage.setString(KEY_HIGH_CONTRAST, "false")
         PlatformStorage.setString(KEY_PLAYER_STYLE_MODE, PlayerStyleMode.CLASSIC_GRID.name)
         PlatformStorage.setString(KEY_APP_STYLE_MODE, AppStyleMode.DEFAULT_THEME.name)
+        PlatformStorage.setString(KEY_SEARCH_ICON_POSITION, SearchIconPosition.HEADER.name)
         PlatformStorage.setString(KEY_DEFAULT_SHUFFLE, "false")
         PlatformStorage.setString(KEY_DEFAULT_REPEAT, "0")
         PlatformStorage.setString(KEY_GAPLESS_PLAYBACK, "true")
@@ -796,6 +826,7 @@ class EchoPreferencesManager private constructor() {
         const val KEY_HIGH_CONTRAST = "echo_pref_high_contrast"
         const val KEY_PLAYER_STYLE_MODE = "echo_pref_player_style_mode"
         const val KEY_APP_STYLE_MODE = "echo_pref_app_style_mode"
+        const val KEY_SEARCH_ICON_POSITION = "echo_pref_search_icon_position"
         const val KEY_DEFAULT_SHUFFLE = "echo_pref_default_shuffle"
         const val KEY_DEFAULT_REPEAT = "echo_pref_default_repeat"
         const val KEY_GAPLESS_PLAYBACK = "echo_pref_gapless_playback"
@@ -837,6 +868,7 @@ class EchoPreferencesManager private constructor() {
         const val KEY_USER_AVATAR_URI = "echo_pref_user_avatar_uri"
         const val KEY_USER_BANNER_URI = "echo_pref_user_banner_uri"
         const val KEY_STREAM_RESOLVER_BASE_URL = "echo_pref_stream_resolver_base_url"
+        const val KEY_UPDATE_MANIFEST_URL = "echo_pref_update_manifest_url"
         const val KEY_PROVIDER_HEALTH_NOTIFICATIONS = "echo_pref_provider_health_notifications"
         const val KEY_PUBLIC_REPO_UPDATE_CHECK = "echo_pref_public_repo_update_check"
 

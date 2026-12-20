@@ -61,6 +61,9 @@ class EchoPlaybackManager(
     private val _isExplicitlyPausedOrStopped = MutableStateFlow(true)
     override val isExplicitlyPausedOrStopped: StateFlow<Boolean> = _isExplicitlyPausedOrStopped.asStateFlow()
 
+    private val _isDismissed = MutableStateFlow(false)
+    val isDismissed: StateFlow<Boolean> = _isDismissed.asStateFlow()
+
     private val _currentPositionMs = MutableStateFlow(0L)
     override val currentPositionMs: StateFlow<Long> = _currentPositionMs.asStateFlow()
 
@@ -118,6 +121,7 @@ class EchoPlaybackManager(
             else -> listOf(hydratedTrack) + hydratedQueue
         }
         _queue.value = normalizedQueue
+        _isDismissed.value = false
         _isExplicitlyPausedOrStopped.value = false
         _currentTrack.value = hydratedTrack
         _qualifiedTrackIdForSession = null
@@ -134,6 +138,7 @@ class EchoPlaybackManager(
     }
 
     override fun play() {
+        _isDismissed.value = false
         _isExplicitlyPausedOrStopped.value = false
         _isPlaying.value = true
         nativeDelegate?.play()
@@ -154,6 +159,25 @@ class EchoPlaybackManager(
         _currentPositionMs.value = 0L
         progressJob?.cancel()
         progressJob = null
+        nativeDelegate?.stop()
+    }
+
+    /**
+     * Stops playback completely, clears active track/queue, and hides the floating Mini-Player
+     * until the user explicitly starts playing another track.
+     */
+    fun dismissAndStop() {
+        _isDismissed.value = true
+        _isExplicitlyPausedOrStopped.value = true
+        _isPlaying.value = false
+        _currentPositionMs.value = 0L
+        _durationMs.value = 0L
+        _qualifiedTrackIdForSession = null
+        _currentTrack.value = null
+        _queue.value = emptyList()
+        progressJob?.cancel()
+        progressJob = null
+        repository.setLastPlayedTrackId("")
         nativeDelegate?.stop()
     }
 
@@ -195,6 +219,7 @@ class EchoPlaybackManager(
         if (q.isEmpty()) return
         val currentIndex = q.indexOfFirst { it.id == _currentTrack.value?.id }
         val prevIndex = if (currentIndex > 0) currentIndex - 1 else q.lastIndex
+        _isDismissed.value = false
         _isExplicitlyPausedOrStopped.value = false
         playTrack(q[prevIndex], q)
         nativeDelegate?.playPrevious()
@@ -202,6 +227,7 @@ class EchoPlaybackManager(
 
     /** Called by Android MediaSession notification/headset user Play action. */
     fun onExternalUserPlay() {
+        _isDismissed.value = false
         _isExplicitlyPausedOrStopped.value = false
         _isPlaying.value = true
     }
@@ -316,6 +342,7 @@ class EchoPlaybackManager(
         allowWhenPaused: Boolean = false
     ) {
         if (mediaId.isNullOrBlank()) return
+        if (_isDismissed.value && _isExplicitlyPausedOrStopped.value) return
         if (!isSeekTransition && !allowWhenPaused && _isExplicitlyPausedOrStopped.value) {
             pause()
             return
@@ -386,6 +413,7 @@ class EchoPlaybackManager(
      * Restore last-played track and library queue as soon as cached or scanned tracks arrive.
      */
     fun restoreInitialTrackIfUnset(track: Track?, tracks: List<Track>) {
+        if (_isDismissed.value) return
         if (tracks.isNotEmpty() && _queue.value.isEmpty()) {
             _queue.value = tracks
         }
@@ -408,6 +436,9 @@ class EchoPlaybackManager(
     ) {
         _isExplicitlyPausedOrStopped.value = true
         _isPlaying.value = false
+        if (lastTrack != null) {
+            _isDismissed.value = false
+        }
         if (queueTracks.isNotEmpty()) {
             _queue.value = queueTracks.distinctBy { it.id }
         }

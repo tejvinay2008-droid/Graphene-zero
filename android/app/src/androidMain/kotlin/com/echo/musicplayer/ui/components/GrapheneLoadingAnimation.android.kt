@@ -265,11 +265,11 @@ actual fun GrapheneIntroVideoOverlay(
         playerViewHolder[0] = null
     }
 
-    // Cap overlay duration strictly to ~900ms visual settle / ~1400ms max ceiling once ready (never 8s)
+    // Let the ~3.1s spiked-skull intro play cleanly for >= 1.2s once app init finishes, with a 3.3s hard ceiling
     LaunchedEffect(introPlayer) {
-        delay(900L)
+        delay(1_200L)
         minSettleElapsed = true
-        delay(500L)
+        delay(2_100L)
         isMaxCeilingReached = true
     }
 
@@ -325,12 +325,12 @@ actual fun GrapheneIntroVideoOverlay(
     }
 
     val exitEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-    var entranceStarted by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entranceStarted = true }
+    var entranceSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entranceSettled = true }
 
-    val readyToExit = isAppInitialized && (
-        minSettleElapsed || isMaxCeilingReached || hasPlaybackError || isVideoFinished
-    )
+    val readyToExit = (isAppInitialized && (minSettleElapsed || isVideoFinished)) ||
+        isMaxCeilingReached ||
+        hasPlaybackError
     LaunchedEffect(readyToExit) {
         if (readyToExit) {
             onStartExit()
@@ -338,23 +338,18 @@ actual fun GrapheneIntroVideoOverlay(
     }
 
     val entranceScale by animateFloatAsState(
-        targetValue = if (entranceStarted) 1.0f else 0.96f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        targetValue = if (entranceSettled) 1.0f else 0.985f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "grapheneIntroEntranceScale"
-    )
-    val entranceAlpha by animateFloatAsState(
-        targetValue = if (entranceStarted) 1.0f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "grapheneIntroEntranceAlpha"
     )
     val overlayAlpha by animateFloatAsState(
         targetValue = if (readyToExit) 0f else 1f,
-        animationSpec = tween(durationMillis = 280, easing = exitEasing),
+        animationSpec = tween(durationMillis = 260, easing = exitEasing),
         label = "grapheneIntroExitAlpha"
     )
     val videoFrameAlpha by animateFloatAsState(
         targetValue = if (isFirstFrameRendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "grapheneIntroFirstFrameAlpha"
     )
     LaunchedEffect(readyToExit, overlayAlpha) {
@@ -378,7 +373,7 @@ actual fun GrapheneIntroVideoOverlay(
                     val fScale = entranceScale
                     scaleX = fScale
                     scaleY = fScale
-                    alpha = (1f - videoFrameAlpha) * entranceAlpha
+                    alpha = 1f - videoFrameAlpha
                 },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center

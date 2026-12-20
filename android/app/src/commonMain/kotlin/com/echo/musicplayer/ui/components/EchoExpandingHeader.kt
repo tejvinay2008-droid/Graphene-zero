@@ -117,6 +117,7 @@ fun EchoExpandingHeader(
     onToggleExpanded: () -> Unit,
     onNavigate: (EchoScreen) -> Unit,
     onSearchClick: () -> Unit = {},
+    showSearchIcon: Boolean = true,
     initialScrollToBottom: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -147,7 +148,7 @@ fun EchoExpandingHeader(
             targetValue = if (isExpanded) 1f else 0f,
             animationSpec = spring(
                 dampingRatio = 0.88f,
-                stiffness = 400f
+                stiffness = 480f
             ),
             label = "headerExpandProgress"
         )
@@ -444,10 +445,13 @@ fun EchoExpandingHeader(
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp.sdp))
+                        val collapseInteraction = remember { MutableInteractionSource() }
                         IconButton(
                             onClick = onToggleExpanded,
+                            interactionSource = collapseInteraction,
                             modifier = Modifier
                                 .size(32.dp.sdp)
+                                .echoPressScale(collapseInteraction, 0.90f)
                                 .clip(CircleShape)
                                 .background(EchoHeaderSurfaceVariant)
                         ) {
@@ -468,10 +472,14 @@ fun EchoExpandingHeader(
                             lineHeight = 30.sp.ssp
                         )
 
-                        if (currentScreen != EchoScreen.NowPlaying) {
+                        if (currentScreen != EchoScreen.NowPlaying && showSearchIcon) {
+                            val headerSearchInteraction = remember { MutableInteractionSource() }
                             IconButton(
                                 onClick = onSearchClick,
-                                modifier = Modifier.size(40.dp.sdp)
+                                interactionSource = headerSearchInteraction,
+                                modifier = Modifier
+                                    .size(40.dp.sdp)
+                                    .echoPressScale(headerSearchInteraction, 0.90f)
                             ) {
                                 EchoSearchLensIcon(
                                     tint = EchoHeaderText,

@@ -618,6 +618,20 @@ class GraphenePlaybackService : MediaSessionService() {
                                     lastError = null
                                 )
                                 syncActiveMediaToManager(exo, exo.currentMediaItem, transitionReason = null)
+                                val readyParsed = parseGrapheneStreamUri(
+                                    exo.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                                )
+                                if (readyParsed != null) {
+                                    serviceScope.launch(Dispatchers.IO) {
+                                        runCatching {
+                                            GrapheneContainer.providerHealthMonitor.recordSuccess(
+                                                providerId = readyParsed.first.name,
+                                                displayName = readyParsed.first.displayName,
+                                                operation = "player_ready"
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             Player.STATE_ENDED -> {
                                 stopTelemetryUpdates()
@@ -630,6 +644,13 @@ class GraphenePlaybackService : MediaSessionService() {
                             }
                             Player.STATE_IDLE -> {
                                 _telemetry.value = _telemetry.value.copy(isBuffering = false)
+                                if (exo.mediaItemCount == 0 && EchoPlaybackManager.instance.isExplicitlyPausedOrStopped.value) {
+                                    _hasActiveVideo.value = false
+                                    _currentTrackIsVideo.value = false
+                                    stopTelemetryUpdates()
+                                    cancelTransientStopGuard()
+                                    stopSelf()
+                                }
                             }
                         }
                     }
@@ -1711,36 +1732,29 @@ private class SingleItemRefreshingHttpDataSource(
                 )
                 val isHttpFail = httpCode == 403 || httpCode == 404 || httpCode == 410
                 val isNetworkFail = err is HttpDataSource.HttpDataSourceException || err is IOException
+                runCatching { delegate?.close() }
+                if (isHttpFail) {
+                    // Evict rejected/expired CDN stream immediately and track (client, itag) per track on every attempt.
+                    streamByKey.remove(streamKey)
+                    GrapheneContainer.init(appContext)
+                    val rejectedProvider = GrapheneContainer.musicProviderRegistry.getProvider(streamKey.provider)
+                    if (rejectedProvider is YouTubeMusicCatalogProvider) {
+                        val failedItag = if (isAudioCompanion) 140 else currentEntry.itag
+                        rejectedProvider.markClientFailed(streamKey.trackId, currentEntry.clientLabel, failedItag)
+                        rejectedProvider.invalidateCachedStream(streamKey.trackId)
+                    }
+                }
                 if ((!isHttpFail && !isNetworkFail) || attempt >= 1) {
                     throw err
                 }
-                runCatching { delegate?.close() }
                 GrapheneContainer.init(appContext)
                 val provider = GrapheneContainer.musicProviderRegistry.getProvider(streamKey.provider)
                 if (provider !is YouTubeMusicCatalogProvider) throw err
-                val failedItag = if (isAudioCompanion) 140 else currentEntry.itag
-                provider.markClientFailed(streamKey.trackId, currentEntry.clientLabel, failedItag)
-                val cat = when (httpCode) {
-                    401 -> ProviderErrorCategory.Http401
-                    403 -> ProviderErrorCategory.Http403
-                    404 -> ProviderErrorCategory.Http404
-                    410 -> ProviderErrorCategory.ExpiredStreamUrl
-                    429 -> ProviderErrorCategory.Http429
-                    in 500..599 -> ProviderErrorCategory.Http5xx
-                    else -> ProviderHealthMonitor.classifyThrowable(err).first
+                if (!isHttpFail) {
+                    val failedItag = if (isAudioCompanion) 140 else currentEntry.itag
+                    provider.markClientFailed(streamKey.trackId, currentEntry.clientLabel, failedItag)
                 }
                 val refreshed = runBlocking(Dispatchers.IO) {
-                    runCatching {
-                        GrapheneContainer.providerHealthMonitor.recordFailure(
-                            providerId = streamKey.provider.name,
-                            displayName = streamKey.provider.displayName,
-                            operation = "datasource_open",
-                            category = cat,
-                            httpStatusCode = httpCode,
-                            rawMessage = err.message,
-                            retryCount = attempt + 1
-                        )
-                    }
                     withTimeoutOrNull(8_000L) {
                         // In video mode on HTTP 403/network failure, step down immediately to working audio
                         provider.resolveFreshAudioStream(
@@ -1750,7 +1764,32 @@ private class SingleItemRefreshingHttpDataSource(
                             trackArtist = trackArtist
                         ).getOrNull()
                     }
-                } ?: throw err
+                }
+                if (refreshed == null) {
+                    val cat = when (httpCode) {
+                        401 -> ProviderErrorCategory.Http401
+                        403 -> ProviderErrorCategory.Http403
+                        404 -> ProviderErrorCategory.Http404
+                        410 -> ProviderErrorCategory.ExpiredStreamUrl
+                        429 -> ProviderErrorCategory.Http429
+                        in 500..599 -> ProviderErrorCategory.Http5xx
+                        else -> ProviderHealthMonitor.classifyThrowable(err).first
+                    }
+                    runBlocking(Dispatchers.IO) {
+                        runCatching {
+                            GrapheneContainer.providerHealthMonitor.recordFailure(
+                                providerId = streamKey.provider.name,
+                                displayName = streamKey.provider.displayName,
+                                operation = "datasource_open",
+                                category = cat,
+                                httpStatusCode = httpCode,
+                                rawMessage = err.message,
+                                retryCount = attempt + 1
+                            )
+                        }
+                    }
+                    throw err
+                }
                 if (isMergingSource && !refreshed.isVideoStream) {
                     // Signal MergingMediaSource to step down cleanly to audio-only MediaSource
                     throw err
@@ -1863,13 +1902,22 @@ private class GrapheneResolvingAudioDataSource(
                 val isHttpFail = err is HttpDataSource.InvalidResponseCodeException &&
                     (err.responseCode == 403 || err.responseCode == 404 || err.responseCode == 410)
                 val isNetworkFail = err is HttpDataSource.HttpDataSourceException || err is IOException
+                runCatching { activeDelegate?.close() }
+                if (isHttpFail) {
+                    streamByKey.remove(key)
+                    (provider as? YouTubeMusicCatalogProvider)?.let { ytm ->
+                        ytm.markClientFailed(rawTrackId, currentStream.clientLabel, currentStream.itag)
+                        ytm.invalidateCachedStream(rawTrackId)
+                    }
+                }
                 if ((!isHttpFail && !isNetworkFail) || attempt >= 2) {
                     throw err
                 }
-                runCatching { activeDelegate?.close() }
-                (provider as? YouTubeMusicCatalogProvider)?.let { ytm ->
-                    ytm.markClientFailed(rawTrackId, currentStream.clientLabel, currentStream.itag)
-                    ytm.invalidateCachedStream(rawTrackId)
+                if (!isHttpFail) {
+                    (provider as? YouTubeMusicCatalogProvider)?.let { ytm ->
+                        ytm.markClientFailed(rawTrackId, currentStream.clientLabel, currentStream.itag)
+                        ytm.invalidateCachedStream(rawTrackId)
+                    }
                 }
                 val fallbackKey = if (attempt >= 1 && key.preferVideo) {
                     key.copy(preferVideo = false)

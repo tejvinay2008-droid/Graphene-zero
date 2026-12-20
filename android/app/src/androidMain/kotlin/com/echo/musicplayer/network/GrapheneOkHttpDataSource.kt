@@ -189,8 +189,14 @@ class GrapheneOkHttpDataSource(
     }
 
     private fun buildOkHttpRequest(dataSpec: DataSpec): Request {
+        val targetUrl = dataSpec.uri.toString()
+        val targetHost = dataSpec.uri.host?.lowercase().orEmpty()
+        val isYouTubeMediaHost = targetHost.endsWith("googlevideo.com") ||
+            targetHost.endsWith("youtube.com") ||
+            targetHost.endsWith("youtu.be")
+
         val builder = Request.Builder()
-            .url(dataSpec.uri.toString())
+            .url(targetUrl)
 
         val headers = java.util.TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER)
         headers.putAll(defaultRequestProperties.snapshot)
@@ -200,6 +206,12 @@ class GrapheneOkHttpDataSource(
         var hasUserAgent = false
         var hasAccept = false
         for ((key, value) in headers) {
+            if ((key.equals("Origin", ignoreCase = true) || key.equals("Referer", ignoreCase = true)) &&
+                targetHost.isNotEmpty() &&
+                !isYouTubeMediaHost
+            ) {
+                continue
+            }
             if (key.equals("User-Agent", ignoreCase = true)) {
                 hasUserAgent = true
             } else if (key.equals("Accept", ignoreCase = true)) {

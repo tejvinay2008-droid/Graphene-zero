@@ -23,3 +23,22 @@ actual fun Modifier.echoFrostBlur(
         null
     }
 }
+
+actual fun supportsTrueBackdropBlur(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+actual fun Modifier.echoClippedFrostBlur(
+    blurRadiusPx: Float,
+    frostedAlpha: Float
+): Modifier = this.graphicsLayer {
+    alpha = frostedAlpha.coerceIn(0f, 1f)
+    clip = true
+    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0.5f) {
+        RenderEffect.createBlurEffect(
+            blurRadiusPx,
+            blurRadiusPx,
+            Shader.TileMode.MIRROR
+        ).asComposeRenderEffect()
+    } else {
+        null
+    }
+}

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
@@ -57,6 +58,7 @@ import com.echo.musicplayer.platform.extractAmbientPaletteFromBitmap
 import com.echo.musicplayer.platform.rememberVideoAmbientSample
 import com.echo.musicplayer.settings.AppStyleMode
 import com.echo.musicplayer.settings.PlayerStyleMode
+import com.echo.musicplayer.settings.SearchIconPosition
 import com.echo.musicplayer.ui.image.ArtworkCache
 import com.echo.musicplayer.ui.image.ArtworkImageDecoder
 import com.echo.musicplayer.ui.theme.EchoBorder
@@ -556,6 +558,38 @@ fun AppThemeCustomizationSelector(
     }
 }
 
+/**
+ * 2-card Search Icon Position selector inside Settings -> Customization,
+ * previewing top-header placement vs floating bottom button placement alongside the nav pill.
+ */
+@Composable
+fun SearchIconPositionSelector(
+    selectedPosition: SearchIconPosition,
+    onSelectPosition: (SearchIconPosition) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp.sdp)
+    ) {
+        SearchIconPosition.values().forEach { position ->
+            val isSelected = selectedPosition == position
+            CustomizationOptionPreviewTile(
+                title = position.displayName,
+                subtitle = position.subtitle,
+                isSelected = isSelected,
+                onClick = { onSelectPosition(position) },
+                modifier = Modifier.weight(1f)
+            ) {
+                MiniSearchPositionPreviewCard(
+                    position = position,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CustomizationOptionPreviewTile(
     title: String,
@@ -565,8 +599,10 @@ private fun CustomizationOptionPreviewTile(
     modifier: Modifier = Modifier,
     previewContent: @Composable () -> Unit
 ) {
+    val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
         modifier = modifier
+            .echoPressScale(tileInteraction, 0.96f)
             .clip(RoundedCornerShape(14.dp.sdp))
             .background(
                 if (isSelected) EchoSurfaceVariant else EchoSurface.copy(alpha = 0.62f)
@@ -576,7 +612,11 @@ private fun CustomizationOptionPreviewTile(
                 color = if (isSelected) EchoTextPrimary else EchoBorder.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(14.dp.sdp)
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = tileInteraction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(6.dp.sdp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -746,7 +786,7 @@ private fun MiniPlayerStylePreviewCard(
                 if (havanaBitmap != null) {
                     Image(
                         bitmap = havanaBitmap,
-                        contentDescription = "Havana by Camila Cabello preview",
+                        contentDescription = "Graphene Zero preview",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -771,7 +811,7 @@ private fun MiniPlayerStylePreviewCard(
                 horizontalAlignment = Alignment.Start
             ) {
                 Text(
-                    text = "Havana",
+                    text = "Graphene Zero",
                     fontSize = 8.5.sp.ssp,
                     fontWeight = FontWeight.Bold,
                     color = EchoOriginalTextPrimary,
@@ -779,7 +819,7 @@ private fun MiniPlayerStylePreviewCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Camila Cabello",
+                    text = "Original Soundtrack",
                     fontSize = 6.5.sp.ssp,
                     fontWeight = FontWeight.Medium,
                     color = EchoOriginalTextSecondary,
@@ -976,7 +1016,7 @@ private fun MiniAppThemePreviewCard(
                         if (havanaBitmap != null) {
                             Image(
                                 bitmap = havanaBitmap,
-                                contentDescription = "Havana cover",
+                                contentDescription = "Graphene Zero cover",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -985,7 +1025,7 @@ private fun MiniAppThemePreviewCard(
                     Spacer(modifier = Modifier.width(5.dp.sdp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Havana",
+                            text = "Graphene Zero",
                             fontSize = 7.sp.ssp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -993,7 +1033,7 @@ private fun MiniAppThemePreviewCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Camila Cabello",
+                            text = "Original Soundtrack",
                             fontSize = 5.2.sp.ssp,
                             color = EchoOriginalTextSecondary,
                             maxLines = 1,
@@ -1083,6 +1123,173 @@ private fun MiniAppThemePreviewCard(
                     .background(miniCardFill)
                     .border(if (isFrost) 0.8.dp else 0.6.dp, miniCardBorder, RoundedCornerShape(5.dp.sdp))
             )
+        }
+    }
+}
+
+@Composable
+private fun MiniSearchPositionPreviewCard(
+    position: SearchIconPosition,
+    modifier: Modifier = Modifier
+) {
+    val showInHeader = position == SearchIconPosition.HEADER
+    val showInBottom = position == SearchIconPosition.BOTTOM
+    val miniCardFill = Color(0xFF2D2328)
+    val miniCardBorder = EchoOriginalBorder.copy(alpha = 0.58f)
+
+    Box(
+        modifier = modifier.background(Color(0xFF4C4B4D))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp.sdp, vertical = 8.dp.sdp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Miniature Top Header Bar (with or without highlighted Search icon)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp.sdp))
+                    .background(miniCardFill)
+                    .border(0.7.dp, miniCardBorder, RoundedCornerShape(9.dp.sdp))
+                    .padding(horizontal = 7.dp.sdp, vertical = 4.dp.sdp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "HOME",
+                    fontSize = 6.5.sp.ssp,
+                    fontWeight = FontWeight.Black,
+                    color = Color(0xFFEFEEED)
+                )
+                if (showInHeader) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp.sdp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Header Search preview",
+                            tint = Color.White,
+                            modifier = Modifier.size(9.dp.sdp)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(14.dp.sdp))
+                }
+            }
+
+            // Miniature middle body card + rows
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(vertical = 6.dp.sdp)
+                    .clip(RoundedCornerShape(8.dp.sdp))
+                    .background(miniCardFill.copy(alpha = 0.88f))
+                    .border(0.6.dp, miniCardBorder, RoundedCornerShape(8.dp.sdp))
+                    .padding(horizontal = 7.dp.sdp, vertical = 6.dp.sdp),
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                repeat(4) { idx ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp.sdp)
+                                .clip(RoundedCornerShape(3.dp.sdp))
+                                .background(Color(0xFF382E33))
+                        )
+                        Spacer(modifier = Modifier.width(5.dp.sdp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp.sdp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(if (idx % 2 == 0) 0.76f else 0.58f)
+                                    .height(3.dp.sdp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.72f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.42f)
+                                    .height(2.dp.sdp)
+                                    .clip(CircleShape)
+                                    .background(EchoOriginalTextSecondary.copy(alpha = 0.7f))
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Miniature floating mini-player + bottom pill nav (with or without side Search button)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp.sdp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp.sdp)
+                        .clip(RoundedCornerShape(6.dp.sdp))
+                        .background(miniCardFill)
+                        .border(0.6.dp, miniCardBorder, RoundedCornerShape(6.dp.sdp))
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp.sdp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(14.dp.sdp)
+                            .clip(CircleShape)
+                            .background(miniCardFill.copy(alpha = 0.90f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .padding(horizontal = 5.dp.sdp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(5) { idx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(if (idx == 0) 5.5.dp.sdp else 3.5.dp.sdp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (idx == 0) Color.White else EchoOriginalTextSecondary.copy(alpha = 0.65f)
+                                    )
+                            )
+                        }
+                    }
+                    if (showInBottom) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp.sdp)
+                                .clip(CircleShape)
+                                .background(miniCardFill.copy(alpha = 0.95f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Bottom Search preview",
+                                tint = Color.White,
+                                modifier = Modifier.size(8.5.dp.sdp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

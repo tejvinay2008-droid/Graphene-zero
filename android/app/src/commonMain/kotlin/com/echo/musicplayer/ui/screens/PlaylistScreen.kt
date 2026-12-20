@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -143,6 +144,7 @@ import com.echo.musicplayer.ui.components.PlaylistCard
 import com.echo.musicplayer.ui.components.SongRow
 import com.echo.musicplayer.ui.components.echoDragReorderItem
 import com.echo.musicplayer.ui.components.echoGridDragReorderItem
+import com.echo.musicplayer.ui.components.echoPressScale
 import com.echo.musicplayer.ui.components.rememberEchoDragReorderState
 import com.echo.musicplayer.ui.components.rememberEchoGridDragReorderState
 import com.echo.musicplayer.ui.components.rememberEchoOnlineActionState
@@ -190,7 +192,8 @@ fun PlaylistScreen(
     val playlists by repository.playlists.collectAsState()
     val allTracks by repository.tracks.collectAsState()
     val downloadedTracks = rememberDownloadedTracks(repository)
-    val playlistDownloadManager = remember { GrapheneServices.musicDownloadManager }
+    val servicesReady by GrapheneServices.servicesReady.collectAsState()
+    val playlistDownloadManager = remember(servicesReady) { GrapheneServices.musicDownloadManager }
     val activePlaylistDetailId by repository.activePlaylistDetailId.collectAsState()
     LaunchedEffect(isScreenActive, activePlaylistDetailId, playlistDownloadManager) {
         if (isScreenActive || activePlaylistDetailId == PLAYLIST_DOWNLOAD_ID) {
@@ -505,18 +508,23 @@ fun PlaylistScreen(
                     val isGridPreviewActive = isScreenActive && activePlaylist == null && !isSearchActive && !showCreateDialog
 
                     // Screen 7: 2-Column Proportional Playlist Grid & Liked Songs Banner Card
+                    val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
                     LazyVerticalGrid(
                         state = playlistGridState,
                         columns = GridCells.Fixed(adaptive.gridColumns),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = adaptive.horizontalPadding),
-                        contentPadding = PaddingValues(top = 8.dp.sdp, bottom = 84.dp.sdp + navBottomPadding),
+                        contentPadding = PaddingValues(top = 8.dp.sdp, bottom = maxOf(84.dp.sdp, extraBottomBar) + navBottomPadding),
                         horizontalArrangement = Arrangement.spacedBy(adaptive.gridSpacing),
                         verticalArrangement = Arrangement.spacedBy(adaptive.gridSpacing)
                     ) {
                         // Featured 'Favorite' Horizontal Banner Card (Spans all columns)
-                        item(key = "pl_liked_card", span = { GridItemSpan(adaptive.gridColumns) }) {
+                        item(
+                            key = "pl_liked_card",
+                            span = { GridItemSpan(adaptive.gridColumns) },
+                            contentType = "playlist_featured_card"
+                        ) {
                             FeaturedLikedCard(
                                 playlist = likedPlaylist,
                                 enableVideoPlayback = isGridPreviewActive,
@@ -526,7 +534,7 @@ fun PlaylistScreen(
                         }
 
                         // Built-in 'Download' sub-playlist card in 2-column grid
-                        item(key = "pl_download_card") {
+                        item(key = "pl_download_card", contentType = "playlist_grid_card") {
                             PlaylistCard(
                                 playlist = downloadPlaylist,
                                 enableVideoPlayback = isGridPreviewActive,
@@ -555,7 +563,7 @@ fun PlaylistScreen(
                         }
 
                         // 'CREATE PLAYLIST' action card
-                        item(key = "pl_create_card") {
+                        item(key = "pl_create_card", contentType = "playlist_create_card") {
                             CreatePlaylistCard(
                                 onClick = { showCreateDialog = true }
                             )
@@ -815,14 +823,20 @@ private fun FeaturedLikedCard(
 ) {
     val s = LocalEchoStrings.current
     val glassSurface = LocalAppGlassSurface.current
+    val likedInteraction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(22.dp.sdp)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .echoPressScale(likedInteraction, 0.96f)
             .clip(shape)
             .background(glassSurface.resolveSurfaceColor(EchoOriginalSurface))
             .border(1.dp, glassSurface.resolveBorderColor(EchoOriginalBorder.copy(alpha = 0.5f)), shape)
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = likedInteraction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
     ) {
         val coverSize = 152.dp.sdp.coerceAtMost(maxWidth * 0.42f)
         Row(
@@ -895,7 +909,8 @@ private fun PlaylistDetailView(
     val s = LocalEchoStrings.current
     val allTracks by repository.tracks.collectAsState()
     val isDownloadCollection = playlist.id == PLAYLIST_DOWNLOAD_ID
-    val downloadManager = remember { GrapheneServices.musicDownloadManager }
+    val servicesReady by GrapheneServices.servicesReady.collectAsState()
+    val downloadManager = remember(servicesReady) { GrapheneServices.musicDownloadManager }
     val allDownloads by (downloadManager?.downloads ?: remember { kotlinx.coroutines.flow.flowOf(emptyList()) })
         .collectAsState(initial = emptyList())
     val activeTransfers = remember(allDownloads, isDownloadCollection) {
@@ -992,12 +1007,13 @@ private fun PlaylistDetailView(
     )
 
     val detailNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val detailExtraBottom = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
     Box(modifier = modifier.fillMaxSize()) {
         EchoHeroFadeGridScaffold(
             coverArtworkKey = playlist.coverArtworkType,
             isScreenActive = isScreenActive,
             listState = detailListState,
-            contentPadding = PaddingValues(bottom = 88.dp.sdp + detailNavBottom),
+            contentPadding = PaddingValues(bottom = maxOf(88.dp.sdp, detailExtraBottom) + detailNavBottom),
             heroForeground = {
                 // Floating Top Controls: Back (left) + Search & Options menu (right), positioned below cutout while artwork stays flush at y=0
                 Row(

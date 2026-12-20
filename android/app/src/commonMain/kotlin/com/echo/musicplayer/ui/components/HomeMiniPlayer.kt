@@ -78,17 +78,29 @@ fun HomeMiniPlayer(
 
     val glassSurface = LocalAppGlassSurface.current
     val containerInteraction = remember { MutableInteractionSource() }
-    val corner = 24.dp.sdp
-    Box(
+    val bottomNavReserved = LocalEchoBottomBarPadding.current
+    val isFloatingAboveBottomNav = bottomNavReserved > 0.dp
+    val corner = if (isFloatingAboveBottomNav) 18.dp.sdp else 24.dp.sdp
+    val shape = if (isFloatingAboveBottomNav) {
+        RoundedCornerShape(corner)
+    } else {
+        RoundedCornerShape(topStart = corner, topEnd = corner)
+    }
+    EchoFrostedGlassDockSurface(
+        shape = shape,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = corner, topEnd = corner))
-            .background(glassSurface.resolveSurfaceColor(EchoOriginalSurface))
-            .border(1.dp, glassSurface.resolveBorderColor(EchoOriginalBorder), RoundedCornerShape(topStart = corner, topEnd = corner))
             .windowInsetsPadding(
                 WindowInsets.navigationBars
                     .union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            )
+            .then(
+                if (isFloatingAboveBottomNav) {
+                    Modifier.padding(start = 12.dp.sdp, end = 12.dp.sdp, bottom = bottomNavReserved)
+                } else {
+                    Modifier
+                }
             )
             .clickable(
                 interactionSource = containerInteraction,
@@ -101,7 +113,10 @@ fun HomeMiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp.sdp, vertical = 10.dp.sdp),
+                    .padding(
+                        horizontal = if (isFloatingAboveBottomNav) 12.dp.sdp else 16.dp.sdp,
+                        vertical = if (isFloatingAboveBottomNav) 8.dp.sdp else 10.dp.sdp
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Active track cover + title/artist area: tapping opens Full Player cleanly
@@ -124,8 +139,8 @@ fun HomeMiniPlayer(
                     ) {
                         MusicArtwork(
                             track = activeTrack,
-                            modifier = Modifier.size(56.dp.sdp),
-                            cornerRadius = 12.dp.sdp
+                            modifier = Modifier.size(if (isFloatingAboveBottomNav) 46.dp.sdp else 56.dp.sdp),
+                            cornerRadius = 10.dp.sdp
                         )
 
                         Spacer(modifier = Modifier.width(12.dp.sdp))

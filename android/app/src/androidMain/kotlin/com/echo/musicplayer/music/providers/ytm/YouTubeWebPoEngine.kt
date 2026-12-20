@@ -34,7 +34,9 @@ data class WebPoSession(
     val visitorData: String,
     val sessionPoToken: String,
     val signatureTimestamp: Int,
-    val userAgent: String
+    val userAgent: String,
+    val clientName: String = InnerTubeClientManager.WEB_REMIX_CLIENT_NAME,
+    val origin: String = "https://music.youtube.com"
 )
 
 interface YouTubeStreamCipherBridge {
@@ -256,7 +258,9 @@ class AndroidWebViewYouTubePoEngine(
             visitorData = visitorData,
             sessionPoToken = potVd,
             signatureTimestamp = cachedSts,
-            userAgent = ua
+            userAgent = ua,
+            clientName = InnerTubeClientManager.WEB_REMIX_CLIENT_NAME,
+            origin = normalizedBase.trimEnd('/')
         )
         val ttlMs = ((ttlSec.coerceIn(600, 28_800)) * 1000L) - 120_000L
         activeSession = session
@@ -340,8 +344,8 @@ class AndroidWebViewYouTubePoEngine(
             }
 
             val safeHash = jsRel.hashCode().toUInt().toString(16)
-            val cacheFile = File(appContext.cacheDir, "ytm_player_v4_$safeHash.patched.js")
-            val stsCacheFile = File(appContext.cacheDir, "ytm_player_v4_$safeHash.sts")
+            val cacheFile = File(appContext.cacheDir, "ytm_player_v5_$safeHash.patched.js")
+            val stsCacheFile = File(appContext.cacheDir, "ytm_player_v5_$safeHash.sts")
             if (cacheFile.exists() && cacheFile.length() > 100_000L && stsCacheFile.exists()) {
                 val diskSts = stsCacheFile.readText().trim().toIntOrNull()
                 if (diskSts != null && diskSts > 0) {
@@ -408,8 +412,13 @@ class AndroidWebViewYouTubePoEngine(
         val tailIdx = findPlayerTailIndex(rawJs)
         if (tailIdx < 0) return null
 
+        val (fallbackSigFn, fallbackNCmd) = extractFallbackDecipherSymbols(rawJs)
+        val sigFallbackJs = buildSigFallbackJs(fallbackSigFn)
+        val nFallbackJs = buildNFallbackJs(fallbackNCmd)
+
         val hook = """
             ;window.__gzDecipherFormat = function(fmt) {
+              if (!fmt) return null;
               var p = {};
               try {
                 if (fmt && (fmt.signatureCipher || fmt.cipher)) {
@@ -431,22 +440,49 @@ class AndroidWebViewYouTubePoEngine(
               if (!rawUrl) return null;
               if (!sp) sp = 'sig';
               var sig = (p && p.s) ? p.s : '';
-              var tb = $jwFn(rawUrl, sp, sig);
-              var proto = Object.getPrototypeOf(tb);
-              var names = Object.getOwnPropertyNames(proto);
-              for (var j = 0; j < names.length; j++) {
-                var fnName = names[j];
-                if (typeof tb[fnName] === 'function' && tb[fnName].length === 0) {
-                  try {
-                    var res = tb[fnName]();
-                    if (typeof res === 'string' && res.indexOf('https://') === 0) {
-                      var parsed = new URL(res);
-                      parsed.searchParams.delete('alr');
-                      return parsed.toString();
+              try {
+                if (typeof $jwFn === 'function') {
+                  var tb = $jwFn(rawUrl, sp, sig);
+                  if (tb) {
+                    var proto = Object.getPrototypeOf(tb);
+                    var names = proto ? Object.getOwnPropertyNames(proto) : [];
+                    for (var j = 0; j < names.length; j++) {
+                      var fnName = names[j];
+                      if (typeof tb[fnName] === 'function' && tb[fnName].length === 0) {
+                        try {
+                          var res = tb[fnName]();
+                          if (typeof res === 'string' && res.indexOf('https://') === 0) {
+                            var parsed = new URL(res);
+                            parsed.searchParams.delete('alr');
+                            return parsed.toString();
+                          }
+                        } catch (innerErr) {}
+                      }
                     }
-                  } catch (e) {}
+                  }
                 }
-              }
+              } catch (primaryErr) {}
+              try {
+                var fbUrl = (fmt && fmt.url) ? fmt.url : '';
+                var fbSig = sig;
+                var fbSp = sp;
+                var cipher = (fmt && (fmt.signatureCipher || fmt.cipher)) || '';
+                if (!fbUrl && cipher) {
+                  var qp = new URLSearchParams(cipher);
+                  fbUrl = qp.get('url') || '';
+                  fbSig = qp.get('s') || fbSig;
+                  fbSp = qp.get('sp') || fbSp || 'sig';
+                }
+                if (fbUrl) {
+                  var parsedFb = new URL(fbUrl);
+                  $sigFallbackJs
+                  $nFallbackJs
+                  parsedFb.searchParams.delete('alr');
+                  if (!fbSig || parsedFb.searchParams.get(fbSp) || parsedFb.searchParams.get('sig') || parsedFb.searchParams.get('signature')) {
+                    return parsedFb.toString();
+                  }
+                }
+              } catch (fallbackErr) {}
               return null;
             };
         """.trimIndent()
@@ -459,22 +495,24 @@ class AndroidWebViewYouTubePoEngine(
     }
 
     private fun findPlayerTailIndex(rawJs: String): Int {
-        val tailMarkers = listOf("})(_yt_player);", "}(this._yt_player));", "}(window._yt_player));")
+        val tailMarkers = listOf(
+            "})(_yt_player);",
+            "}(this._yt_player));",
+            "}(window._yt_player));",
+            "}).call(this,_yt_player);",
+            "}).call(this, _yt_player);"
+        )
         val direct = tailMarkers.maxOfOrNull { rawJs.lastIndexOf(it) } ?: -1
         if (direct >= 0) return direct
-        val tailWindowStart = (rawJs.length - 600).coerceAtLeast(0)
-        val tailRegex = Regex("""\}\s*\)\s*\([^)]{0,60}\)\s*;?""")
+        val tailWindowStart = (rawJs.length - 800).coerceAtLeast(0)
+        val tailRegex = Regex("""\}\s*\)(?:\s*\.call\s*\([^)]{0,60}\)|\s*\([^)]{0,60}\))?\s*;?\s*$""")
         val match = tailRegex.findAll(rawJs.substring(tailWindowStart)).lastOrNull() ?: return -1
         return tailWindowStart + match.range.first
     }
 
-    /**
-     * Anchor-independent fallback injector that runs inside `rawJs`'s own closure scope
-     * (so outer helper variables like `sI` remain defined) and exposes `window.__gzDecipherFormat`.
-     */
-    private fun buildFallbackDecipherScript(rawJs: String): String? {
+    private fun extractFallbackDecipherSymbols(rawJs: String): Pair<String?, String> {
         val sigMatch = SIG_FN_REGEX.find(rawJs)
-        val sigFnName = sigMatch?.groupValues?.getOrNull(1)
+        val sigFnName = sigMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
 
         var nCallExpr = ""
         val nMatch = N_PARAM_GET_REGEX.find(rawJs)
@@ -489,30 +527,30 @@ class AndroidWebViewYouTubePoEngine(
                 baseName
             }
         }
+        return sigFnName to nCallExpr
+    }
 
-        if (sigFnName.isNullOrBlank() && nCallExpr.isBlank()) {
-            return null
-        }
-
-        val sigCheck = if (!sigFnName.isNullOrBlank()) {
+    private fun buildSigFallbackJs(sigFnName: String?): String =
+        if (!sigFnName.isNullOrBlank()) {
             """
-                if (sig && typeof $sigFnName === 'function') {
+                if (fbSig && typeof $sigFnName === 'function') {
                   try {
-                    parsed.searchParams.set(sp, $sigFnName(sig));
+                    parsedFb.searchParams.set(fbSp || 'sig', $sigFnName(fbSig));
                   } catch (e) {}
                 }
             """.trimIndent()
         } else ""
 
-        val nCheck = if (nCallExpr.isNotBlank()) {
+    private fun buildNFallbackJs(nCallExpr: String): String =
+        if (nCallExpr.isNotBlank()) {
             """
                 if (typeof $nCallExpr === 'function') {
                   try {
-                    var curN = parsed.searchParams.get('n');
+                    var curN = parsedFb.searchParams.get('n');
                     if (curN) {
                       var nextN = $nCallExpr(curN);
                       if (typeof nextN === 'string' && nextN.length > 0 && nextN.indexOf('enhanced_except_') !== 0) {
-                        parsed.searchParams.set('n', nextN);
+                        parsedFb.searchParams.set('n', nextN);
                       }
                     }
                   } catch (e) {}
@@ -520,37 +558,51 @@ class AndroidWebViewYouTubePoEngine(
             """.trimIndent()
         } else ""
 
+    /**
+     * Anchor-independent fallback injector that runs strictly inside `rawJs`'s own closure scope
+     * (so inner helper variables remain defined) and exposes `window.__gzDecipherFormat`.
+     */
+    private fun buildFallbackDecipherScript(rawJs: String): String? {
+        val (sigFnName, nCallExpr) = extractFallbackDecipherSymbols(rawJs)
+        if (sigFnName.isNullOrBlank() && nCallExpr.isBlank()) {
+            return null
+        }
+
+        // Never append outside the player script's IIFE closure, or inner symbols will throw ReferenceError.
+        val tailIdx = findPlayerTailIndex(rawJs)
+        if (tailIdx <= 0) {
+            return null
+        }
+
+        val sigCheck = buildSigFallbackJs(sigFnName)
+        val nCheck = buildNFallbackJs(nCallExpr)
+
         val hook = """
             ;window.__gzDecipherFormat = function(fmt) {
               if (!fmt) return null;
-              var rawUrl = fmt.url || '';
-              var sig = '';
-              var sp = 'sig';
+              var fbUrl = fmt.url || '';
+              var fbSig = '';
+              var fbSp = 'sig';
               var cipher = fmt.signatureCipher || fmt.cipher || '';
-              if (!rawUrl && cipher) {
+              if (!fbUrl && cipher) {
                 var qp = new URLSearchParams(cipher);
-                rawUrl = qp.get('url') || '';
-                sig = qp.get('s') || '';
-                sp = qp.get('sp') || 'sig';
+                fbUrl = qp.get('url') || '';
+                fbSig = qp.get('s') || '';
+                fbSp = qp.get('sp') || 'sig';
               }
-              if (!rawUrl) return null;
-              var parsed = new URL(rawUrl);
+              if (!fbUrl) return null;
+              var parsedFb = new URL(fbUrl);
               $sigCheck
               $nCheck
-              parsed.searchParams.delete('alr');
-              return parsed.toString();
+              parsedFb.searchParams.delete('alr');
+              return parsedFb.toString();
             };
         """.trimIndent()
 
-        val tailIdx = findPlayerTailIndex(rawJs)
-        return if (tailIdx > 0) {
-            buildString(rawJs.length + hook.length + 32) {
-                append(rawJs, 0, tailIdx)
-                append(hook)
-                append(rawJs, tailIdx, rawJs.length)
-            }
-        } else {
-            "$rawJs\n$hook"
+        return buildString(rawJs.length + hook.length + 32) {
+            append(rawJs, 0, tailIdx)
+            append(hook)
+            append(rawJs, tailIdx, rawJs.length)
         }
     }
 
@@ -680,19 +732,34 @@ class AndroidWebViewYouTubePoEngine(
             };
 
             window.__gzDecipherCall = function(callId, fmtStr) {
+              var parsedFmt = null;
               try {
-                var parsedFmt = JSON.parse(fmtStr);
+                parsedFmt = JSON.parse(fmtStr);
                 if (!window.__gzDecipherFormat) {
                   if (parsedFmt && parsedFmt.url) {
                     GrapheneBridge.onResult(callId, JSON.stringify({ url: parsedFmt.url }));
                     return;
                   }
-                  throw new Error('Decipherer unavailable');
+                  GrapheneBridge.onResult(callId, JSON.stringify({ url: '' }));
+                  return;
                 }
-                var url = window.__gzDecipherFormat(parsedFmt);
+                var url = null;
+                try {
+                  url = window.__gzDecipherFormat(parsedFmt);
+                } catch (decipherErr) {
+                  if (parsedFmt && parsedFmt.url && parsedFmt.url.indexOf('https://') === 0) {
+                    GrapheneBridge.onResult(callId, JSON.stringify({ url: parsedFmt.url }));
+                    return;
+                  }
+                  throw decipherErr;
+                }
                 GrapheneBridge.onResult(callId, JSON.stringify({ url: url || (parsedFmt && parsedFmt.url) || '' }));
               } catch (err) {
-                GrapheneBridge.onResult(callId, JSON.stringify({ error: String(err) }));
+                if (parsedFmt && parsedFmt.url && parsedFmt.url.indexOf('https://') === 0) {
+                  GrapheneBridge.onResult(callId, JSON.stringify({ url: parsedFmt.url }));
+                } else {
+                  GrapheneBridge.onResult(callId, JSON.stringify({ error: String(err) }));
+                }
               }
             };
 

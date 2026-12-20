@@ -129,7 +129,8 @@ fun SongsScreen(
     val s = LocalEchoStrings.current
     val downloadedTracks = rememberDownloadedTracks(repository)
     val songsOrderIds by repository.songsOrderIds.collectAsState()
-    val downloadManager = remember { GrapheneServices.musicDownloadManager }
+    val servicesReady by GrapheneServices.servicesReady.collectAsState()
+    val downloadManager = remember(servicesReady) { GrapheneServices.musicDownloadManager }
     val completedRecords by (downloadManager?.completedDownloads ?: remember { flowOf(emptyList()) })
         .collectAsState(initial = emptyList())
     LaunchedEffect(downloadManager) {
@@ -187,6 +188,13 @@ fun SongsScreen(
     ) {
         if (showBackgroundGrid) {
             GridMeshBackground(modifier = Modifier.fillMaxSize())
+        }
+
+        if (isSearchActive) {
+            com.echo.musicplayer.ui.components.EchoSearchFrostBlurBackdrop(
+                currentTrack = currentTrack,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         Column(
@@ -250,13 +258,14 @@ fun SongsScreen(
                 val songsCardVariantFill = glassSurface.resolveVariantColor(EchoSurfaceVariant)
                 val cardBorderColor = glassSurface.resolveBorderColor(EchoBorder.copy(alpha = 0.4f))
 
+                val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
                 LazyColumn(
                     state = songsListState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 4.dp.sdp, bottom = 128.dp.sdp + navBottomPadding)
+                    contentPadding = PaddingValues(top = 4.dp.sdp, bottom = maxOf(128.dp.sdp, extraBottomBar + 56.dp.sdp) + navBottomPadding)
                 ) {
                     if (workingTracks.isEmpty()) {
-                        item {
+                        item(key = "songs_empty", contentType = "songs_empty") {
                             EmptyLibraryState(
                                 title = if (isSearchActive && searchQuery.isNotBlank()) "No Matching Downloads" else "No Downloaded Songs",
                                 description = if (isSearchActive && searchQuery.isNotBlank()) {
@@ -371,11 +380,12 @@ fun SongsScreen(
         // Horizontal Three-Dots Menu Button positioned just above the bottom mini-player
         val fabGlassSurface = LocalAppGlassSurface.current
         val sortButtonInteraction = remember { MutableInteractionSource() }
+        val fabBottomOffset = maxOf(96.dp.sdp, com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current + 14.dp.sdp)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp.sdp, bottom = 96.dp.sdp)
+                .padding(end = 16.dp.sdp, bottom = fabBottomOffset)
         ) {
             Box(
                 modifier = Modifier

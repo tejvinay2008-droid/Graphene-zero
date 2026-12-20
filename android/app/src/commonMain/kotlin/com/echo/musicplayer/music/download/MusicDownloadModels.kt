@@ -37,6 +37,7 @@ data class DownloadedTrackRecord(
     val localCoverPath: String = "",
     val durationMs: Long = 0L,
     val fileUri: String = "",
+    val localFilePath: String = "",
     val relativePath: String = DownloadHelpers.RELATIVE_MUSIC_PATH,
     val fileName: String = "",
     val mimeType: String = "audio/mpeg",

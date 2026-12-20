@@ -534,6 +534,12 @@ fun NowPlayingScreen(
                 animationSpec = EchoAnimSpecs.snappyMicroSpring,
                 label = "queueIconScale"
             )
+            val repeatActive = repeatMode > 0 || isShuffle
+            val repeatIconScale by animateFloatAsState(
+                targetValue = if (repeatActive) 1.10f else 1f,
+                animationSpec = EchoAnimSpecs.snappyMicroSpring,
+                label = "repeatIconScale"
+            )
             val addInteraction = remember { MutableInteractionSource() }
             val lyricsInteraction = remember { MutableInteractionSource() }
             val queueInteraction = remember { MutableInteractionSource() }
@@ -645,6 +651,10 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .echoPressScale(repeatInteraction, 0.88f)
+                            .graphicsLayer {
+                                scaleX = repeatIconScale
+                                scaleY = repeatIconScale
+                            }
                     ) {
                         EchoPlayerIcon(
                             bitmap = EchoPlayerIcons.repeatShuffleBitmap,

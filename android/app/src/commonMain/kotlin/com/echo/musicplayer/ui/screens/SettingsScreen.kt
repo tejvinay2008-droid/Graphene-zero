@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Upload
@@ -81,6 +82,8 @@ import androidx.compose.ui.unit.sp
 import com.echo.musicplayer.lyrics.repository.LyricsRepository
 import com.echo.musicplayer.di.GrapheneBuildConfig
 import com.echo.musicplayer.di.GrapheneServices
+import com.echo.musicplayer.music.domain.AppUpdateBridge
+import com.echo.musicplayer.music.domain.AppUpdateUiState
 import com.echo.musicplayer.music.domain.PlaylistImportResult
 import com.echo.musicplayer.music.domain.PlaylistImportSource
 import com.echo.musicplayer.music.domain.ProviderCapabilityStatus
@@ -101,6 +104,7 @@ import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.GrapheneLoadingAnimation
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
 import com.echo.musicplayer.ui.components.PlayerCustomizationSelector
+import com.echo.musicplayer.ui.components.SearchIconPositionSelector
 import com.echo.musicplayer.ui.components.echoHorizontalCutoutPadding
 import com.echo.musicplayer.ui.components.sdp
 import com.echo.musicplayer.ui.components.ssp
@@ -149,6 +153,7 @@ fun SettingsScreen(
     val highContrastText by prefs.highContrastText.collectAsState()
     val playerStyleMode by prefs.playerStyleMode.collectAsState()
     val appStyleMode by prefs.appStyleMode.collectAsState()
+    val searchIconPosition by prefs.searchIconPosition.collectAsState()
 
     // Playback State
     val defaultShuffle by prefs.defaultShuffle.collectAsState()
@@ -224,10 +229,17 @@ fun SettingsScreen(
     val isDeveloperBuild by GrapheneBuildConfig.isDeveloperBuildFlow.collectAsState()
     val providerHealthNotifications by prefs.providerHealthNotificationsEnabled.collectAsState()
     val publicRepoUpdatesEnabled by prefs.publicRepoUpdateCheckEnabled.collectAsState()
-    val diagnosticsBridge = remember { GrapheneServices.providerDiagnosticsBridge }
+    val servicesReady by GrapheneServices.servicesReady.collectAsState()
+    val diagnosticsBridge = remember(servicesReady) { GrapheneServices.providerDiagnosticsBridge }
     val providerStatuses by (diagnosticsBridge?.providerStatuses
         ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<ProviderCapabilityStatus>>(emptyList()) })
         .collectAsState()
+    val appUpdateBridge: AppUpdateBridge? = remember(servicesReady) { GrapheneServices.appUpdateBridge }
+    val updateUiState by (appUpdateBridge?.updateState
+        ?: remember { kotlinx.coroutines.flow.MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle) })
+        .collectAsState()
+    val savedManifestUrl by prefs.updateManifestUrl.collectAsState()
+    var manifestUrlInput by remember(savedManifestUrl) { mutableStateOf(savedManifestUrl) }
     val diagnosticLogs by (diagnosticsBridge?.diagnosticLogs
         ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.echo.musicplayer.music.domain.ProviderDiagnosticLogEntry>>(emptyList()) })
         .collectAsState()
@@ -254,7 +266,6 @@ fun SettingsScreen(
     var pendingConfirmMessage by remember { mutableStateOf<String?>(null) }
     var pendingConfirmAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val settingsScope = rememberCoroutineScope()
-    val servicesReady by GrapheneServices.servicesReady.collectAsState()
     val playlistImporter = remember(servicesReady) { GrapheneServices.playlistImporter }
 
     val adaptive = LocalEchoAdaptiveMetrics.current
@@ -278,17 +289,18 @@ fun SettingsScreen(
             // Space reserved for the top expanding header
             Spacer(modifier = Modifier.statusBarsPadding().height(76.dp.sdp))
 
+        val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = adaptive.horizontalPadding),
-            contentPadding = PaddingValues(top = 4.dp.sdp, bottom = 84.dp.sdp + navBottomPadding)
+            contentPadding = PaddingValues(top = 4.dp.sdp, bottom = maxOf(84.dp.sdp, extraBottomBar) + navBottomPadding)
         ) {
             // ==========================================
             // 1. APPEARANCE
             // ==========================================
-            item {
+            item(key = "sec_appearance", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = s.secAppearance,
@@ -349,7 +361,7 @@ fun SettingsScreen(
             // ==========================================
             // 1B. CUSTOMIZATION (BACKGROUND GRID & PLAYER PAGE STYLE)
             // ==========================================
-            item {
+            item(key = "sec_customization", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = "Customization",
@@ -407,12 +419,37 @@ fun SettingsScreen(
                         onSelectMode = { prefs.setAppStyleMode(it) }
                     )
                 }
+
+                Spacer(modifier = Modifier.height(10.dp.sdp))
+
+                SettingsCardContainer(
+                    title = "Search Icon Position",
+                    icon = Icons.Rounded.Search
+                ) {
+                    Text(
+                        text = "Search Bar Placement",
+                        fontSize = 13.5.sp.ssp,
+                        fontWeight = FontWeight.Bold,
+                        color = EchoTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp.sdp))
+                    Text(
+                        text = "Choose whether Search appears in the top header or beside the bottom nav bar",
+                        fontSize = 11.5.sp.ssp,
+                        color = EchoTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp.sdp))
+                    SearchIconPositionSelector(
+                        selectedPosition = searchIconPosition,
+                        onSelectPosition = { prefs.setSearchIconPosition(it) }
+                    )
+                }
             }
 
             // ==========================================
             // 2. PLAYBACK
             // ==========================================
-            item {
+            item(key = "sec_playback_audio", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = s.secPlaybackAudio,
@@ -665,7 +702,7 @@ fun SettingsScreen(
             // ==========================================
             // 3. ONLINE STREAMING & DOWNLOADS
             // ==========================================
-            item {
+            item(key = "sec_downloads_library", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = "Downloads & Online Library",
@@ -905,7 +942,7 @@ fun SettingsScreen(
             // ==========================================
             // 4. AI HELPER & METADATA
             // ==========================================
-            item {
+            item(key = "sec_ai_helper", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = s.secAiHelperMetadata,
@@ -941,7 +978,7 @@ fun SettingsScreen(
             // ==========================================
             // 5. STORAGE & CACHE
             // ==========================================
-            item {
+            item(key = "sec_import_playlist", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = "IMPORT PLAYLIST",
@@ -959,7 +996,7 @@ fun SettingsScreen(
             // ==========================================
             // 5. STORAGE & CACHE
             // ==========================================
-            item {
+            item(key = "sec_storage_cache", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = s.secStorageCache,
@@ -1071,7 +1108,7 @@ fun SettingsScreen(
             // ==========================================
             // 6. LANGUAGE & TEXT
             // ==========================================
-            item {
+            item(key = "sec_language", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = s.secLanguageText,
@@ -1163,7 +1200,7 @@ fun SettingsScreen(
             // ==========================================
             // 7. IMPORT & EXPORT DATA + SCHEDULED AUTO-SAVE
             // ==========================================
-            item {
+            item(key = "sec_backup_restore", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCardContainer(
                     title = "Import & Export Data",
@@ -1430,10 +1467,217 @@ fun SettingsScreen(
             }
 
             // ==========================================
+            // 7B. APP UPDATES (CHECK & APK INSTALLER)
+            // ==========================================
+            item(key = "sec_app_updates", contentType = "settings_card") {
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsCardContainer(
+                    title = "App Updates",
+                    icon = Icons.Rounded.Download
+                ) {
+                    val installedVerName = appUpdateBridge?.installedVersionName ?: "1.0.0"
+                    val installedVerCode = appUpdateBridge?.installedVersionCode ?: 1
+                    Text(
+                        text = "Installed: v$installedVerName ($installedVerCode)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EchoTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Optional manifest URL (`update.json`) for checking and installing signed Graphene Zero APKs.",
+                        fontSize = 11.5.sp,
+                        color = EchoTextSecondary
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = manifestUrlInput,
+                        onValueChange = { manifestUrlInput = it },
+                        singleLine = true,
+                        label = { Text("Update Manifest URL", fontSize = 11.5.sp, color = EchoTextSecondary) },
+                        placeholder = {
+                            Text(
+                                "https://.../update.json",
+                                fontSize = 11.sp,
+                                color = EchoTextMuted
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = EchoTextPrimary,
+                            unfocusedBorderColor = EchoBorder,
+                            focusedTextColor = EchoTextPrimary,
+                            unfocusedTextColor = EchoTextPrimary
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val isBusy = updateUiState is AppUpdateUiState.Checking ||
+                        updateUiState is AppUpdateUiState.Downloading
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EchoSurfaceVariant)
+                                .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .clickable(enabled = !isBusy && appUpdateBridge != null) {
+                                    val cleanUrl = manifestUrlInput.trim()
+                                    prefs.setUpdateManifestUrl(cleanUrl)
+                                    appUpdateBridge?.checkForUpdates(cleanUrl)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (updateUiState is AppUpdateUiState.Checking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = EchoTextPrimary
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Check for Updates",
+                                    tint = EchoTextPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = if (updateUiState is AppUpdateUiState.Checking) "Checking..." else "Check for Updates",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EchoTextPrimary
+                            )
+                        }
+                    }
+
+                    when (val st = updateUiState) {
+                        AppUpdateUiState.Idle -> Unit
+                        AppUpdateUiState.Checking -> Unit
+                        is AppUpdateUiState.UpToDate -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "You are up to date (v${st.installedVersionName} • build ${st.installedVersionCode}).",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF4ADE80)
+                            )
+                        }
+                        is AppUpdateUiState.UpdateAvailable -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = buildString {
+                                    append("Update available: v${st.manifest.versionName} (${st.manifest.versionCode})")
+                                    if (st.manifest.mandatory) append(" • Mandatory")
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF7DD3FC)
+                            )
+                            if (st.manifest.changelog.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = st.manifest.changelog,
+                                    fontSize = 11.5.sp,
+                                    color = EchoTextSecondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(EchoTextPrimary)
+                                    .clickable { appUpdateBridge?.downloadAndInstallUpdate(st.manifest) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Download & Install Update",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EchoSurface
+                                )
+                            }
+                        }
+                        is AppUpdateUiState.Downloading -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Downloading v${st.manifest.versionName}... ${st.progressPercent}%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = EchoTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { (st.progressPercent / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = EchoTextPrimary,
+                                trackColor = EchoSurfaceVariant
+                            )
+                        }
+                        is AppUpdateUiState.ReadyToInstall -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (st.sha256Verified) {
+                                    "v${st.manifest.versionName} verified (SHA-256) and ready to install."
+                                } else {
+                                    "v${st.manifest.versionName} downloaded and ready to install."
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF4ADE80)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(EchoTextPrimary)
+                                    .clickable { appUpdateBridge?.launchApkInstaller(st.filePath) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Install APK",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EchoSurface
+                                )
+                            }
+                        }
+                        is AppUpdateUiState.Error -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = st.message,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFF87171)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ==========================================
             // 8. PROVIDER HEALTH & DIAGNOSTICS (DEV BUILD ONLY)
             // ==========================================
             if (isDeveloperBuild) {
-                item {
+                item(key = "sec_provider_diagnostics", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
                 val coreProviders = providerStatuses.filter { !it.providerId.startsWith("YTM_CLIENT_") }
                 val operationalCount = coreProviders.count { it.status == ProviderHealthStatus.Operational }
@@ -1594,7 +1838,7 @@ fun SettingsScreen(
             }
             }
 
-            item {
+            item(key = "sec_bottom_spacer", contentType = "settings_spacer") {
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }

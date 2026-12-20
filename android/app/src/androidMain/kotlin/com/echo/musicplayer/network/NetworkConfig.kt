@@ -16,6 +16,7 @@ object NetworkConfig {
     const val ITUNES_SEARCH_BASE_URL = "https://itunes.apple.com/"
     const val LRCLIB_BASE_URL = "https://lrclib.net/"
     const val STREAM_RESOLVER_BASE_URL = ""
+    const val UPDATE_MANIFEST_URL = ""
 
     const val CONNECT_TIMEOUT_SECONDS = 8L
     const val READ_TIMEOUT_SECONDS = 12L

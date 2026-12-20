@@ -190,19 +190,132 @@ object ScopedAudioStorageWriter {
         localFilePath: String
     ): Boolean {
         if (localFilePath.isNotBlank() && File(localFilePath).exists()) return true
-        if (fileUri.startsWith("content://")) {
-            return runCatching {
-                context.contentResolver.openAssetFileDescriptor(Uri.parse(fileUri), "r")?.use { true }
+        val trimmedUri = fileUri.trim()
+        if (trimmedUri.startsWith("/")) {
+            return File(trimmedUri).exists()
+        }
+        if (trimmedUri.startsWith("content://")) {
+            val afdOk = runCatching {
+                context.contentResolver.openAssetFileDescriptor(Uri.parse(trimmedUri), "r")?.use { true }
                     ?: false
             }.getOrDefault(false)
-        }
-        if (fileUri.startsWith("file://")) {
+            if (afdOk) return true
             return runCatching {
-                val path = Uri.parse(fileUri).path ?: return@runCatching false
+                DocumentFile.fromSingleUri(context, Uri.parse(trimmedUri))?.exists() == true
+            }.getOrDefault(false)
+        }
+        if (trimmedUri.startsWith("file://")) {
+            return runCatching {
+                val path = Uri.parse(trimmedUri).path ?: return@runCatching false
                 File(path).exists()
             }.getOrDefault(false)
         }
         return false
+    }
+
+    /**
+     * Queries MediaStore audio/video strictly inside `Graphene Zero/` folders (`Music/Graphene Zero/`
+     * and `Movies/Graphene Zero/`), never scanning unrelated phone music directories.
+     */
+    @Suppress("DEPRECATION")
+    fun findGrapheneMediaStoreDownloads(context: Context): List<SafScannedMediaFile> {
+        val appContext = context.applicationContext
+        val resolver = appContext.contentResolver
+        val results = mutableListOf<SafScannedMediaFile>()
+        val folderToken = AppBranding.downloadFolderName
+
+        fun queryCollection(uri: Uri, isVideo: Boolean) {
+            val projection = buildList {
+                add(MediaStore.MediaColumns._ID)
+                add(MediaStore.MediaColumns.DISPLAY_NAME)
+                add(MediaStore.MediaColumns.TITLE)
+                add(MediaStore.MediaColumns.MIME_TYPE)
+                add(MediaStore.MediaColumns.SIZE)
+                add(MediaStore.MediaColumns.DATE_MODIFIED)
+                add(MediaStore.MediaColumns.DURATION)
+                if (!isVideo) {
+                    add(MediaStore.Audio.Media.ARTIST)
+                    add(MediaStore.Audio.Media.ALBUM)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    add(MediaStore.MediaColumns.RELATIVE_PATH)
+                } else {
+                    add(MediaStore.MediaColumns.DATA)
+                }
+            }.toTypedArray()
+
+            val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                "${MediaStore.MediaColumns.IS_PENDING} = 0 AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+            } else {
+                "${MediaStore.MediaColumns.DATA} LIKE ?"
+            }
+            val selArgs = arrayOf("%$folderToken%")
+
+            runCatching {
+                resolver.query(uri, projection, selection, selArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")
+                    ?.use { cursor ->
+                        val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                        val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                        val titleIdx = cursor.getColumnIndex(MediaStore.MediaColumns.TITLE)
+                        val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+                        val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                        val modIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                        val durIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
+                        val artistIdx = if (!isVideo) cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST) else -1
+                        val albumIdx = if (!isVideo) cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM) else -1
+                        val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                        } else -1
+
+                        while (cursor.moveToNext()) {
+                            if (idIdx < 0) continue
+                            val id = cursor.getLong(idIdx)
+                            val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
+                            if (size <= 0L) continue
+                            val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)?.trim().orEmpty()
+                            if (name.endsWith(".part", ignoreCase = true) || name.endsWith(".tmp", ignoreCase = true)) {
+                                continue
+                            }
+                            val contentUri = Uri.withAppendedPath(uri, id.toString()).toString()
+                            val mime = (if (mimeIdx >= 0) cursor.getString(mimeIdx) else null)
+                                ?.trim()
+                                .orEmpty()
+                                .ifBlank { if (isVideo) "video/mp4" else "audio/mpeg" }
+                            val rawTitle = (if (titleIdx >= 0) cursor.getString(titleIdx) else null)?.trim().orEmpty()
+                            val rawArtist = (if (artistIdx >= 0) cursor.getString(artistIdx) else null)?.trim().orEmpty()
+                            val rawAlbum = (if (albumIdx >= 0) cursor.getString(albumIdx) else null)?.trim().orEmpty()
+                            val durationMs = if (durIdx >= 0) cursor.getLong(durIdx).coerceAtLeast(0L) else 0L
+                            val modSec = if (modIdx >= 0) cursor.getLong(modIdx) else 0L
+                            val relPath = (if (relIdx >= 0) cursor.getString(relIdx) else null)?.trim().orEmpty()
+                                .ifBlank {
+                                    if (isVideo) DownloadHelpers.RELATIVE_MOVIES_PATH else DownloadHelpers.RELATIVE_MUSIC_PATH
+                                }
+                            val base = name.substringBeforeLast('.')
+                            val parsedArtist = if (base.contains(" - ")) base.substringBefore(" - ").trim() else ""
+                            val parsedTitle = if (base.contains(" - ")) base.substringAfter(" - ").trim() else base
+                            results.add(
+                                SafScannedMediaFile(
+                                    fileUri = contentUri,
+                                    relativePath = relPath,
+                                    fileName = name.ifBlank { "track_$id" },
+                                    mimeType = mime,
+                                    audioFormat = DownloadHelpers.inferAudioFormat(mime, name, isVideoSong = isVideo),
+                                    title = rawTitle.ifBlank { parsedTitle }.ifBlank { name },
+                                    artist = rawArtist.ifBlank { parsedArtist }.ifBlank { "Unknown Artist" },
+                                    album = rawAlbum.ifBlank { AppBranding.downloadAlbumName },
+                                    durationMs = durationMs,
+                                    fileSizeBytes = size,
+                                    lastModifiedMs = if (modSec > 0L) modSec * 1000L else currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+            }
+        }
+
+        queryCollection(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, isVideo = false)
+        queryCollection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, isVideo = true)
+        return results
     }
 
     /**

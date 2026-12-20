@@ -413,6 +413,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     controller.playWhenReady = false
                     controller.stop()
+                    controller.clearMediaItems()
                 }
             }
 
@@ -534,9 +535,13 @@ class MainActivity : ComponentActivity() {
                 } else null
                 val preferredMode = highHzSameResolution
                     ?: supportedModes?.filter { it.refreshRate >= 90f }?.maxByOrNull { it.refreshRate }
-                if (preferredMode != null && window.attributes.preferredDisplayModeId != preferredMode.modeId) {
+                if (preferredMode != null &&
+                    (window.attributes.preferredDisplayModeId != preferredMode.modeId ||
+                        window.attributes.preferredRefreshRate != preferredMode.refreshRate)
+                ) {
                     window.attributes = window.attributes.apply {
                         preferredDisplayModeId = preferredMode.modeId
+                        preferredRefreshRate = preferredMode.refreshRate
                     }
                 }
             }
@@ -558,9 +563,13 @@ class MainActivity : ComponentActivity() {
                         .maxByOrNull { it.refreshRate }
                         ?: supportedModes.filter { it.refreshRate >= 90f }.maxByOrNull { it.refreshRate }
                 } else null
-                if (preferredMode != null && window.attributes.preferredDisplayModeId != preferredMode.modeId) {
+                if (preferredMode != null &&
+                    (window.attributes.preferredDisplayModeId != preferredMode.modeId ||
+                        window.attributes.preferredRefreshRate != preferredMode.refreshRate)
+                ) {
                     window.attributes = window.attributes.apply {
                         preferredDisplayModeId = preferredMode.modeId
+                        preferredRefreshRate = preferredMode.refreshRate
                     }
                 }
             }
