@@ -280,6 +280,27 @@ Downloads commit to user-chosen Storage Access Framework (SAF) folders or `Media
 
 ---
 
+## Legal Disclaimer & Terms of Use
+
+### 1. 100% Free, Open-Source & Strictly Non-Commercial
+**Graphene Zero** is a fully open-source project (FOSS) created purely for educational purposes and personal use. We do not sell this application, nor do we monetize it in any way. There are no advertisements, no premium features, no subscriptions, and no hidden fees within the app. This project has absolutely no commercial value or financial intent.
+
+### 2. A Custom Client with Content Filtering
+**Graphene Zero** acts strictly as a specialized, third-party media client and browser. It parses publicly available website content and APIs (such as YouTube, YouTube Music, and open public catalogs), rendering them in a custom user interface. The ad-free experience it provides is fundamentally no different from using a standard web browser (like Chrome, Firefox, or Brave) equipped with a common ad-blocking extension.
+
+### 3. Support Content Creators
+We deeply respect the hard work of artists, musicians, and content creators. We strongly encourage all users to subscribe to YouTube Premium or support artists directly through official platforms. Purchasing a Premium subscription is the best way to financially support the creators you listen to and ensure the continued growth of the platform. **Graphene Zero** is built as a proof-of-concept for developers and enthusiasts, not to harm creators' revenues.
+
+### 4. No Hosting of Copyrighted Material
+We do not host, upload, distribute, or store any audio, video, or copyrighted media files on our own servers. All online content accessed through this application is stored entirely on third-party servers (such as Google/YouTube or public catalog hosts) and remains the property of their respective copyright owners. The app merely acts as a conduit to stream publicly accessible links alongside the user's own local files.
+
+### 5. User Responsibility & Legal Contact
+The software is provided **"AS IS"**, without warranty of any kind. The developers of **Graphene Zero** do not encourage or condone piracy. Users are solely responsible for ensuring their usage of this app complies with their local copyright laws and the Terms of Service of the platforms they access.
+
+Because we do not host any media files, we cannot process DMCA takedown requests for audio or video content. However, if you represent a copyright holder or have legal concerns regarding the open-source code itself, please contact us via email at: **tejvinay2008@gmail.com**
+
+---
+
 ## Contributing, License & Acknowledgements
 
 * **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md). **Strict Clean-Room Rule:** Do not paste GPL-3.0 or external copyleft source code into pull requests.
