@@ -78,8 +78,8 @@ fun main() {
                 )
             } else if (isLibrary || isSongs) {
                 EchoApp(
-                    initialScreen = EchoScreen.Songs,
-                    initialOriginatingScreen = EchoScreen.Songs,
+                    initialScreen = EchoScreen.Playlist,
+                    initialOriginatingScreen = EchoScreen.Playlist,
                     initialTrackIndex = 0
                 )
             } else if (isSettings) {
@@ -92,7 +92,7 @@ fun main() {
                 val originating = when {
                     query.contains("from=home") -> EchoScreen.Home
                     query.contains("from=playlist") -> EchoScreen.Playlist
-                    query.contains("from=library") || query.contains("from=songs") -> EchoScreen.Songs
+                    query.contains("from=library") || query.contains("from=songs") -> EchoScreen.Playlist
                     query.contains("from=history") -> EchoScreen.History
                     else -> EchoScreen.Artists
                 }
@@ -116,7 +116,7 @@ fun main() {
                 val originating = when {
                     query.contains("from=home") -> EchoScreen.Home
                     query.contains("from=playlist") -> EchoScreen.Playlist
-                    query.contains("from=library") || query.contains("from=songs") -> EchoScreen.Songs
+                    query.contains("from=library") || query.contains("from=songs") -> EchoScreen.Playlist
                     query.contains("from=history") -> EchoScreen.History
                     else -> EchoScreen.Artists
                 }
@@ -130,7 +130,7 @@ fun main() {
                 val originating = when {
                     query.contains("from=home") -> EchoScreen.Home
                     query.contains("from=playlist") -> EchoScreen.Playlist
-                    query.contains("from=library") || query.contains("from=songs") -> EchoScreen.Songs
+                    query.contains("from=library") || query.contains("from=songs") -> EchoScreen.Playlist
                     query.contains("from=history") -> EchoScreen.History
                     else -> EchoScreen.Artists
                 }

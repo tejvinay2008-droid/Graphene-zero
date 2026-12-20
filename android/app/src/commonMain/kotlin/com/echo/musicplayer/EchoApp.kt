@@ -106,10 +106,12 @@ import com.echo.musicplayer.ui.components.LocalEchoDockBackdrop
 import com.echo.musicplayer.ui.components.LocalEchoTransitionBusy
 import com.echo.musicplayer.ui.components.LocalGrapheneProportionalScale
 import com.echo.musicplayer.ui.components.LocalGrapheneScale
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.PermissionRationaleDialog
 import com.echo.musicplayer.ui.components.PersistentNowPlayingBar
 import com.echo.musicplayer.ui.components.ScanningProgressDialog
 import com.echo.musicplayer.ui.components.computeEchoAdaptiveMetrics
+import com.echo.musicplayer.ui.components.rememberGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.rememberHasActiveVideo
 import com.echo.musicplayer.ui.components.rememberProportionalScale
 import com.echo.musicplayer.ui.components.sdp
@@ -126,7 +128,6 @@ import com.echo.musicplayer.ui.screens.PlaylistScreen
 import com.echo.musicplayer.ui.screens.ProfileScreen
 import com.echo.musicplayer.ui.screens.SearchScreen
 import com.echo.musicplayer.ui.screens.SettingsScreen
-import com.echo.musicplayer.ui.screens.SongsScreen
 import com.echo.musicplayer.ui.screens.TasteOnboardingScreen
 import com.echo.musicplayer.ui.theme.EchoBackground
 import com.echo.musicplayer.ui.theme.EchoSurface
@@ -156,6 +157,7 @@ fun EchoApp(
     initialSearchOpen: Boolean = false,
     initialSearchQuery: String = "",
     showLaunchOverlay: Boolean = true,
+    externalOpenPlayerTick: Int = 0,
     onRequestPermission: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onRescan: () -> Unit = {}
@@ -329,11 +331,10 @@ fun EchoApp(
     }
 
     // 5. Navigation Handlers & Strict Page & Swipe Order:
-    // Home <-> Songs <-> Playlist <-> Artist <-> History <-> Settings
+    // Home <-> Playlist <-> Artist <-> History <-> Settings
     val pagerScreens = remember {
         listOf(
             EchoScreen.Home,
-            EchoScreen.Songs,
             EchoScreen.Playlist,
             EchoScreen.Artists,
             EchoScreen.History,
@@ -383,11 +384,10 @@ fun EchoApp(
         )
     }
     val jumpSettlingProgress = remember { Animatable(1f) }
-    var jumpDirection by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     var isScreenSwitchSettling by remember { mutableStateOf(false) }
     LaunchedEffect(currentScreen) {
         isScreenSwitchSettling = true
-        delay(180L)
+        delay(95L)
         isScreenSwitchSettling = false
     }
     val isUiTransitioning by remember(pagerState) {
@@ -398,18 +398,19 @@ fun EchoApp(
         }
     }
 
+    LaunchedEffect(externalOpenPlayerTick) {
+        if (externalOpenPlayerTick > 0 && currentTrack.id != "none" && currentScreen != EchoScreen.NowPlaying) {
+            originatingScreen = if (currentScreen in pagerScreens) currentScreen else EchoScreen.Home
+            backStack.add(EchoScreen.NowPlaying)
+            currentScreen = EchoScreen.NowPlaying
+        }
+    }
+
     val navigateTo: (EchoScreen) -> Unit = { screen ->
         val isOverlayDestination = screen !in pagerScreens
         val targetPageIdx = pagerScreens.indexOf(screen)
-        val pageDistance = if (!isOverlayDestination && currentScreen in pagerScreens && targetPageIdx >= 0) {
-            kotlin.math.abs(pagerState.currentPage - targetPageIdx)
-        } else {
-            0
-        }
-        val willAnimatePager = pageDistance == 1
-        // Never wipe Sub-Playlist / Sub-Artist state when opening Player / Lyrics / Directory / Search overlay,
-        // and defer heavy state resets until settledPage when animating across adjacent pages.
-        if (!isOverlayDestination && !willAnimatePager) {
+        // Never wipe Sub-Playlist / Sub-Artist state when opening Player / Lyrics / Directory / Search overlay.
+        if (!isOverlayDestination) {
             if (screen != EchoScreen.Playlist) {
                 repository.setActivePlaylistDetailId(null)
             }
@@ -421,31 +422,19 @@ fun EchoApp(
                 activeInlineSearchScreen = null
             }
             isHomeSearchOpen = false
-        } else if (!isOverlayDestination) {
-            isHomeSearchOpen = false
         }
-        val wasOverlay = currentScreen !in pagerScreens
         if (currentScreen != screen) {
             backStack.add(screen)
             currentScreen = screen
         }
         if (targetPageIdx >= 0 && pagerState.currentPage != targetPageIdx) {
-            val prevPageIdx = pagerState.currentPage
             coroutineScope.launch {
-                if (wasOverlay || kotlin.math.abs(prevPageIdx - targetPageIdx) > 1) {
-                    jumpDirection = if (targetPageIdx >= prevPageIdx) 1f else -1f
-                    jumpSettlingProgress.snapTo(0f)
-                    pagerState.scrollToPage(targetPageIdx)
-                    jumpSettlingProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
-                    )
-                } else {
-                    pagerState.animateScrollToPage(
-                        page = targetPageIdx,
-                        animationSpec = pagerSpringSpec
-                    )
-                }
+                jumpSettlingProgress.snapTo(0f)
+                pagerState.scrollToPage(targetPageIdx)
+                jumpSettlingProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
+                )
             }
         }
     }
@@ -459,28 +448,18 @@ fun EchoApp(
             backStack.add(EchoScreen.Home)
             EchoScreen.Home
         }
-        val wasOverlay = currentScreen !in pagerScreens
         isHomeSearchOpen = false
         currentScreen = prevScreen
         val targetPageIdx = pagerScreens.indexOf(prevScreen)
-        // Return smoothly without disturbing active sub-detail or saved list scroll position
+        // Return immediately without disturbing active sub-detail or saved list scroll position
         if (targetPageIdx >= 0 && pagerState.currentPage != targetPageIdx) {
-            val prevPageIdx = pagerState.currentPage
             coroutineScope.launch {
-                if (wasOverlay || kotlin.math.abs(prevPageIdx - targetPageIdx) > 1) {
-                    jumpDirection = if (targetPageIdx >= prevPageIdx) 1f else -1f
-                    jumpSettlingProgress.snapTo(0f)
-                    pagerState.scrollToPage(targetPageIdx)
-                    jumpSettlingProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
-                    )
-                } else {
-                    pagerState.animateScrollToPage(
-                        page = targetPageIdx,
-                        animationSpec = pagerSpringSpec
-                    )
-                }
+                jumpSettlingProgress.snapTo(0f)
+                pagerState.scrollToPage(targetPageIdx)
+                jumpSettlingProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
+                )
             }
         }
     }
@@ -494,7 +473,6 @@ fun EchoApp(
         }
     }
     val onHomeTrackSelect = remember(onOpenNowPlayingFrom) { { track: Track -> onOpenNowPlayingFrom(EchoScreen.Home, track) } }
-    val onSongsTrackSelect = remember(onOpenNowPlayingFrom) { { track: Track -> onOpenNowPlayingFrom(EchoScreen.Songs, track) } }
     val onPlaylistTrackSelect = remember(onOpenNowPlayingFrom) { { track: Track -> onOpenNowPlayingFrom(EchoScreen.Playlist, track) } }
     val onArtistTrackSelect = remember(onOpenNowPlayingFrom) { { track: Track -> onOpenNowPlayingFrom(EchoScreen.Artists, track) } }
     val onHistoryTrackSelect = remember(onOpenNowPlayingFrom) { { track: Track -> onOpenNowPlayingFrom(EchoScreen.History, track) } }
@@ -562,25 +540,18 @@ fun EchoApp(
         label = "launchRevealAlpha"
     )
 
-    // Root container: Full-bleed background with proportional 20:9 Nothing Phone (2a) Plus viewport on tablets/wide displays
+    // Root container: Full-bleed edge-to-edge viewport across all tablets, foldables, and phone aspect ratios
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(rootAppBackground),
-        contentAlignment = Alignment.Center
+            .background(rootAppBackground)
     ) {
         val proportionalScale = rememberProportionalScale(maxWidth, maxHeight)
         val adaptiveMetrics = remember(maxWidth, maxHeight) {
             computeEchoAdaptiveMetrics(maxWidth, maxHeight)
         }
-        val viewportModifier = if (proportionalScale.isWideViewport) {
-            Modifier
-                .width(proportionalScale.viewportWidthDp)
-                .fillMaxHeight()
-                .background(rootAppBackground)
-        } else {
-            Modifier.fillMaxSize()
-        }
+        val windowInfo = rememberGrapheneWindowInfo(maxWidth, maxHeight)
+        val viewportModifier = Modifier.fillMaxSize()
         val graphicsContext = LocalGraphicsContext.current
         val dockBackdropLayer = remember(graphicsContext) { graphicsContext.createGraphicsLayer() }
         DisposableEffect(graphicsContext, dockBackdropLayer) {
@@ -592,6 +563,7 @@ fun EchoApp(
         CompositionLocalProvider(
             LocalGrapheneScale provides proportionalScale.uiScale,
             LocalGrapheneProportionalScale provides proportionalScale,
+            LocalGrapheneWindowInfo provides windowInfo,
             LocalEchoAdaptiveMetrics provides adaptiveMetrics,
             LocalEchoTransitionBusy provides isUiTransitioning,
             LocalEchoDockBackdrop provides dockBackdropHolder
@@ -688,11 +660,13 @@ fun EchoApp(
                     ),
                     label = "pagerContainerAlpha"
                 )
-                val jumpSlidePx = with(LocalDensity.current) { 24.dp.sdp.toPx() }
-                // Base Horizontal Pager for primary pages (Home <-> Songs <-> Playlist <-> Artist <-> History <-> Settings)
+                // Base Horizontal Pager for primary pages (Home <-> Playlist <-> Artist <-> History <-> Settings)
+                val pagerBeyondCount = remember {
+                    if (com.echo.musicplayer.ui.image.PlatformArtworkCache.isLowRamDevice()) 1 else 4
+                }
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 1,
+                    beyondViewportPageCount = pagerBeyondCount,
                     key = { page -> pagerScreens[page].route },
                     userScrollEnabled = false,
                     flingBehavior = PagerDefaults.flingBehavior(
@@ -704,8 +678,7 @@ fun EchoApp(
                         .fillMaxSize()
                         .graphicsLayer {
                             val jumpP = jumpSettlingProgress.value
-                            alpha = pagerContainerAlpha * lerp(0.85f, 1f, jumpP)
-                            translationX = jumpDirection * jumpSlidePx * (1f - jumpP)
+                            alpha = pagerContainerAlpha * lerp(0.92f, 1f, jumpP)
                         }
                 ) { page ->
                     val pageScreen = pagerScreens[page]
@@ -754,37 +727,6 @@ fun EchoApp(
                                     onOpenMostListened = {
                                         originatingScreen = EchoScreen.Home
                                         navigateTo(EchoScreen.MostListened)
-                                    },
-                                    showBackgroundGrid = false
-                                )
-                            }
-
-                            EchoScreen.Songs -> {
-                                SongsScreen(
-                                    currentTrack = currentTrack,
-                                    onTrackSelect = onSongsTrackSelect,
-                                    onPlayDownloadedQueue = { track, downloadedQueue ->
-                                        val isVideoDownload = track.mimeType.startsWith("video/", ignoreCase = true) ||
-                                            track.audioFormat.equals("MP4", ignoreCase = true) ||
-                                            track.audioFormat.equals("MKV", ignoreCase = true) ||
-                                            track.contentUri.endsWith(".mp4", ignoreCase = true) ||
-                                            track.contentUri.endsWith(".mkv", ignoreCase = true)
-                                        if (isVideoDownload) {
-                                            com.echo.musicplayer.settings.EchoPreferencesManager.instance.setVideoInPlayer(true)
-                                        }
-                                        val queueItems = downloadedQueue.map { it.toTrackItem() }
-                                        val selectedItem = track.toTrackItem()
-                                        graphenePlayback.playTrack(selectedItem, queueItems)
-                                        originatingScreen = EchoScreen.Songs
-                                        navigateTo(EchoScreen.NowPlaying)
-                                    },
-                                    isMenuOpen = isMenuOpen,
-                                    onToggleMenu = toggleMenu,
-                                    isSearchActive = activeInlineSearchScreen == EchoScreen.Songs,
-                                    onCloseSearch = { activeInlineSearchScreen = null },
-                                    onOpenNowPlaying = {
-                                        originatingScreen = EchoScreen.Songs
-                                        navigateTo(EchoScreen.NowPlaying)
                                     },
                                     showBackgroundGrid = false
                                 )
@@ -1008,6 +950,7 @@ fun EchoApp(
                             ProfileScreen(
                                 currentTrack = currentTrack,
                                 isScreenActive = currentScreen == EchoScreen.Profile && !isMenuOpen && !isSearchOpen && !isHomeSearchOpen && !shouldShowTasteOnboarding,
+                                onBackClick = popBack,
                                 onOpenNowPlaying = {
                                     originatingScreen = EchoScreen.Profile
                                     navigateTo(EchoScreen.NowPlaying)
@@ -1070,23 +1013,11 @@ fun EchoApp(
             val onTriggerSearch: () -> Unit = {
                 val activeScreen = if (isPagerScreen) pagerScreens[pagerState.currentPage] else currentScreen
                 isMenuOpen = false
-                when (activeScreen) {
-                    EchoScreen.Songs -> {
-                        isHomeSearchOpen = false
-                        activeInlineSearchScreen = if (activeInlineSearchScreen == EchoScreen.Songs) {
-                            null
-                        } else {
-                            EchoScreen.Songs
-                        }
-                    }
-                    else -> {
-                        activeInlineSearchScreen = null
-                        if (activeScreen == EchoScreen.Playlist) {
-                            repository.setActivePlaylistDetailId(null)
-                        }
-                        isHomeSearchOpen = !isHomeSearchOpen
-                    }
+                activeInlineSearchScreen = null
+                if (activeScreen == EchoScreen.Playlist) {
+                    repository.setActivePlaylistDetailId(null)
                 }
+                isHomeSearchOpen = !isHomeSearchOpen
             }
 
             // Single persistent floating Mini-Player + Bottom Pill Nav Bar anchored above backdrop
@@ -1163,27 +1094,7 @@ fun EchoApp(
                     }
                     navigateTo(screen)
                 },
-                onSearchClick = {
-                    val activeScreen = if (isPagerScreen) pagerScreens[pagerState.currentPage] else currentScreen
-                    isMenuOpen = false
-                    when (activeScreen) {
-                        EchoScreen.Songs -> {
-                            isHomeSearchOpen = false
-                            activeInlineSearchScreen = if (activeInlineSearchScreen == EchoScreen.Songs) {
-                                null
-                            } else {
-                                EchoScreen.Songs
-                            }
-                        }
-                        else -> {
-                            activeInlineSearchScreen = null
-                            if (activeScreen == EchoScreen.Playlist) {
-                                repository.setActivePlaylistDetailId(null)
-                            }
-                            isHomeSearchOpen = !isHomeSearchOpen
-                        }
-                    }
-                },
+                onSearchClick = onTriggerSearch,
                 initialMenuScrollToBottom = initialMenuScrollToBottom,
                 repository = repository
             )
@@ -1450,7 +1361,9 @@ private fun BoxScope.EchoHeaderContainer(
     }
     val activePlaylistDetailId by repository.activePlaylistDetailId.collectAsState()
     val isViewingPlaylistDetail = activeHeaderScreen == EchoScreen.Playlist && activePlaylistDetailId != null
-    val isFullBleedHeroScreen = isViewingPlaylistDetail || activeHeaderScreen == EchoScreen.MostListened
+    val isFullBleedHeroScreen = isViewingPlaylistDetail ||
+        activeHeaderScreen == EchoScreen.MostListened ||
+        activeHeaderScreen == EchoScreen.Profile
 
     if (!isFullBleedHeroScreen) {
         EchoExpandingHeader(

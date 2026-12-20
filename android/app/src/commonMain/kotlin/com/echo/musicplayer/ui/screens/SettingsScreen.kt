@@ -103,6 +103,7 @@ import com.echo.musicplayer.ui.components.AppThemeCustomizationSelector
 import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.GrapheneLoadingAnimation
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.PlayerCustomizationSelector
 import com.echo.musicplayer.ui.components.SearchIconPositionSelector
 import com.echo.musicplayer.ui.components.echoHorizontalCutoutPadding
@@ -295,6 +296,7 @@ fun SettingsScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = adaptive.horizontalPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(top = 4.dp.sdp, bottom = maxOf(84.dp.sdp, extraBottomBar) + navBottomPadding)
         ) {
             // ==========================================
@@ -2635,8 +2637,16 @@ private fun SettingsCardContainer(
     content: @Composable () -> Unit
 ) {
     val glassSurface = LocalAppGlassSurface.current
+    val windowInfo = LocalGrapheneWindowInfo.current
     Box(
         modifier = Modifier
+            .then(
+                if (windowInfo.isTablet) {
+                    Modifier.widthIn(max = if (windowInfo.isExpanded) 860.dp else 740.dp)
+                } else {
+                    Modifier
+                }
+            )
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(glassSurface.resolveSurfaceColor(EchoSurface))

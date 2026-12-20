@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -538,32 +539,79 @@ fun LazyListScope.echoOnlineTrackRows(
     keyPrefix: String,
     horizontalMargin: Dp = 14.dp,
     actionState: EchoOnlineActionState,
-    forceVideoMode: Boolean = false
+    forceVideoMode: Boolean = false,
+    columns: Int = 1
 ) {
     if (onlineTracks.isEmpty()) return
     val trackItems = onlineTracks.map { it.toTrackItem() }
-    echoRoundedContainerItems(
-        itemsList = onlineTracks,
-        keyPrefix = keyPrefix,
-        horizontalMargin = horizontalMargin,
-        itemKey = { index, t -> "${keyPrefix}_${index}_${t.stableCompositeId}" },
-        contentType = "online_song_row"
-    ) { index, providerTrack ->
-        val trackItem = trackItems[index]
-        OnlineSongRow(
-            track = trackItem,
-            providerTrack = providerTrack,
-            isPlaying = currentTrackId == trackItem.id || currentTrackId == providerTrack.id,
-            isResolvingStream = actionState.isResolving(trackItem.id),
-            downloadRecord = actionState.downloadRecordFor(providerTrack),
-            showDivider = index < onlineTracks.lastIndex,
-            onClick = { actionState.playOnline(providerTrack, onlineTracks, forceVideo = forceVideoMode) },
-            onDownloadAction = { actionState.triggerDownload(providerTrack) },
-            onMoreClick = { actionState.openDetailsOrMore(providerTrack, onlineTracks) },
-            onWatchVideoClick = if (providerTrack.isFullTrackStreamAllowed) {
-                { actionState.watchAsVideo(providerTrack, onlineTracks) }
-            } else null
-        )
+    if (columns <= 1) {
+        echoRoundedContainerItems(
+            itemsList = onlineTracks,
+            keyPrefix = keyPrefix,
+            horizontalMargin = horizontalMargin,
+            itemKey = { index, t -> "${keyPrefix}_${index}_${t.stableCompositeId}" },
+            contentType = "online_song_row"
+        ) { index, providerTrack ->
+            val trackItem = trackItems[index]
+            OnlineSongRow(
+                track = trackItem,
+                providerTrack = providerTrack,
+                isPlaying = currentTrackId == trackItem.id || currentTrackId == providerTrack.id,
+                isResolvingStream = actionState.isResolving(trackItem.id),
+                downloadRecord = actionState.downloadRecordFor(providerTrack),
+                showDivider = index < onlineTracks.lastIndex,
+                onClick = { actionState.playOnline(providerTrack, onlineTracks, forceVideo = forceVideoMode) },
+                onDownloadAction = { actionState.triggerDownload(providerTrack) },
+                onMoreClick = { actionState.openDetailsOrMore(providerTrack, onlineTracks) },
+                onWatchVideoClick = if (providerTrack.isFullTrackStreamAllowed) {
+                    { actionState.watchAsVideo(providerTrack, onlineTracks) }
+                } else null
+            )
+        }
+    } else {
+        val indexedPairs = onlineTracks.mapIndexed { idx, providerTrack -> idx to providerTrack }
+        val chunkedRows = indexedPairs.chunked(columns)
+        itemsIndexed(
+            items = chunkedRows,
+            key = { rowIdx, row -> "${keyPrefix}_grid_${rowIdx}_${row.firstOrNull()?.second?.stableCompositeId.orEmpty()}" },
+            contentType = { _, _ -> "online_song_grid_row" }
+        ) { _, rowItems ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalMargin, vertical = 5.dp.sdp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp.sdp)
+            ) {
+                rowItems.forEach { (idx, providerTrack) ->
+                    val trackItem = trackItems[idx]
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp.sdp))
+                            .background(EchoSurface)
+                            .border(1.dp, EchoBorder.copy(alpha = 0.35f), RoundedCornerShape(16.dp.sdp))
+                    ) {
+                        OnlineSongRow(
+                            track = trackItem,
+                            providerTrack = providerTrack,
+                            isPlaying = currentTrackId == trackItem.id || currentTrackId == providerTrack.id,
+                            isResolvingStream = actionState.isResolving(trackItem.id),
+                            downloadRecord = actionState.downloadRecordFor(providerTrack),
+                            showDivider = false,
+                            onClick = { actionState.playOnline(providerTrack, onlineTracks, forceVideo = forceVideoMode) },
+                            onDownloadAction = { actionState.triggerDownload(providerTrack) },
+                            onMoreClick = { actionState.openDetailsOrMore(providerTrack, onlineTracks) },
+                            onWatchVideoClick = if (providerTrack.isFullTrackStreamAllowed) {
+                                { actionState.watchAsVideo(providerTrack, onlineTracks) }
+                            } else null
+                        )
+                    }
+                }
+                repeat((columns - rowItems.size).coerceAtLeast(0)) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 

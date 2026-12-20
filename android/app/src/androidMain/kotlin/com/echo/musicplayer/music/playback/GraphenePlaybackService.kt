@@ -1,14 +1,21 @@
 package com.echo.musicplayer.music.playback
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.TextureView
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -174,6 +181,7 @@ class GraphenePlaybackService : MediaSessionService() {
                 durationMs = durMs,
                 isPlaying = exo.isPlaying
             )
+            com.echo.musicplayer.widget.GrapheneWidgetManager.scheduleUpdate(applicationContext)
 
             // Ensure active track in EchoPlaybackManager stays aligned with ExoPlayer's live MediaItem
             if (liveMediaId.isNotBlank() &&
@@ -209,6 +217,7 @@ class GraphenePlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        ensureMediaNotificationChannel()
         runCatching {
             val notifProvider = DefaultMediaNotificationProvider.Builder(this)
                 .setChannelId(AppBranding.notificationChannelId)
@@ -226,6 +235,7 @@ class GraphenePlaybackService : MediaSessionService() {
 
         val prefs = EchoPreferencesManager.instance
         GrapheneContainer.init(applicationContext)
+        com.echo.musicplayer.widget.GrapheneWidgetManager.startObserving(applicationContext)
         val httpFactory = GrapheneOkHttpDataSourceFactory(GrapheneContainer.streamingOkHttpClient)
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent(NetworkConfig.USER_AGENT)
@@ -478,6 +488,7 @@ class GraphenePlaybackService : MediaSessionService() {
                                 durationMs = exo.duration,
                                 isPlaying = false
                             )
+                            com.echo.musicplayer.widget.GrapheneWidgetManager.scheduleUpdate(applicationContext, forceFull = true)
                             if (exo.playbackState != Player.STATE_BUFFERING) {
                                 stopTelemetryUpdates()
                             }
@@ -750,7 +761,7 @@ class GraphenePlaybackService : MediaSessionService() {
                 DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get(),
                 baseDataSourceFactory,
                 BitmapFactory.Options(),
-                512
+                256
             )
         )
 
@@ -1063,6 +1074,91 @@ class GraphenePlaybackService : MediaSessionService() {
         }.getOrNull()
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_WIDGET_PLAY_PAUSE) {
+            val activeTitle = EchoPlaybackManager.instance.currentTrack.value?.title
+                ?.takeIf { it.isNotBlank() && it != "No Track" }
+                ?: AppBranding.appName
+            promoteForegroundSafely(activeTitle)
+            val exo = player
+            if (exo != null) {
+                if (exo.isPlaying) {
+                    EchoPlaybackManager.instance.pause()
+                    exo.playWhenReady = false
+                    exo.pause()
+                } else {
+                    if (exo.mediaItemCount == 0) {
+                        val track = EchoPlaybackManager.instance.currentTrack.value
+                        val queue = EchoPlaybackManager.instance.queue.value.ifEmpty {
+                            listOfNotNull(track)
+                        }.filter { it.id != "none" }
+                        if (track != null && track.id != "none" && queue.isNotEmpty()) {
+                            val idx = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                            exo.setMediaItems(
+                                queue.map { buildMediaItem(it) },
+                                idx,
+                                EchoPlaybackManager.instance.currentPositionMs.value.coerceAtLeast(0L)
+                            )
+                            exo.prepare()
+                        }
+                    }
+                    EchoPlaybackManager.instance.play()
+                    exo.playWhenReady = true
+                    exo.play()
+                }
+            }
+            com.echo.musicplayer.widget.GrapheneWidgetManager.scheduleUpdate(applicationContext, forceFull = true)
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun ensureMediaNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (nm.getNotificationChannel(AppBranding.notificationChannelId) == null) {
+                val channel = NotificationChannel(
+                    AppBranding.notificationChannelId,
+                    getString(R.string.app_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Background audio and video playback controls"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(channel)
+            }
+        }
+    }
+
+    private fun promoteForegroundSafely(trackTitle: String) {
+        ensureMediaNotificationChannel()
+        runCatching {
+            val launchIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val pi = PendingIntent.getActivity(
+                this,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(this, AppBranding.notificationChannelId)
+                .setSmallIcon(R.drawable.ic_widget_music_note)
+                .setContentTitle(trackTitle)
+                .setContentText(getString(R.string.app_name))
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, WIDGET_FGS_NOTIFICATION_ID, notification, fgsType)
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
 
@@ -1147,6 +1243,8 @@ class GraphenePlaybackService : MediaSessionService() {
     }
 
     companion object {
+        const val ACTION_WIDGET_PLAY_PAUSE = "com.echo.musicplayer.action.WIDGET_PLAY_PAUSE"
+        private const val WIDGET_FGS_NOTIFICATION_ID = 41092
         private const val TRANSIENT_KEEP_ALIVE_MS = 10L * 60L * 1000L
         private const val VIDEO_LOG_TAG = "GrapheneZeroVideo"
         private val resolvedVideoByMediaId = ConcurrentHashMap<String, Boolean>()
@@ -1309,6 +1407,22 @@ class GraphenePlaybackService : MediaSessionService() {
         private var attachedTextureViewRef: WeakReference<TextureView>? = null
 
         private val mainThreadHandler = Handler(Looper.getMainLooper())
+
+        fun togglePlayPauseFromWidget(): Boolean {
+            val exo = activePlayerRef?.get() ?: return false
+            mainThreadHandler.post {
+                if (exo.isPlaying) {
+                    EchoPlaybackManager.instance.pause()
+                    exo.playWhenReady = false
+                    exo.pause()
+                } else {
+                    EchoPlaybackManager.instance.play()
+                    exo.playWhenReady = true
+                    exo.play()
+                }
+            }
+            return true
+        }
 
         fun attachVideoTextureView(textureView: TextureView?) {
             attachedTextureViewRef = textureView?.let { WeakReference(it) }

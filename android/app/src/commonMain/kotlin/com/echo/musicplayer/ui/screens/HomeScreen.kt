@@ -65,6 +65,7 @@ import com.echo.musicplayer.ui.components.EchoSearchFilterPillsRow
 import com.echo.musicplayer.ui.components.EchoSongRowDefaults
 import com.echo.musicplayer.ui.components.EqualizerDialog
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.echoHorizontalCutoutPadding
 import com.echo.musicplayer.ui.components.MusicArtwork
 import com.echo.musicplayer.ui.components.sdp
@@ -190,7 +191,14 @@ fun HomeScreen(
     }
 
     val adaptive = LocalEchoAdaptiveMetrics.current
+    val windowInfo = LocalGrapheneWindowInfo.current
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val recoColumns = when {
+        windowInfo.windowWidthDp >= 1080.dp -> 3
+        windowInfo.isTablet -> 2
+        else -> 1
+    }
+    val topHeaderCount = if (windowInfo.isExpanded) 2 else 3
 
     Box(
         modifier = modifier
@@ -204,13 +212,17 @@ fun HomeScreen(
         // Main Screen Content Container (menu blur handled once by EchoApp root to avoid double RenderEffect pass)
         Box(modifier = Modifier.fillMaxSize()) {
             val workingRecommended = remember { mutableStateListOf<Track>() }
+            val recoRowCount = remember(workingRecommended.size, recoColumns) {
+                if (recoColumns == 1) workingRecommended.size
+                else (workingRecommended.size + recoColumns - 1) / recoColumns
+            }
             val homeListState = rememberEchoLazyListState(
                 scrollKey = "home_feed",
-                itemCount = 3 + recommendedTracks.size
+                itemCount = topHeaderCount + recoRowCount
             )
             val homeDragState = rememberEchoDragReorderState(
                 listState = homeListState,
-                headerItemsCount = 3,
+                headerItemsCount = topHeaderCount,
                 movableItemsCount = workingRecommended.size,
                 onSwap = { from, to ->
                     if (from in workingRecommended.indices && to in workingRecommended.indices && from != to) {
@@ -232,7 +244,7 @@ fun HomeScreen(
             LaunchedTrackScrollPrefetch(
                 listState = homeListState,
                 tracks = workingRecommended,
-                headerItemsCount = 3
+                headerItemsCount = topHeaderCount
             )
 
             Column(
@@ -241,10 +253,12 @@ fun HomeScreen(
                     .echoHorizontalCutoutPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Space reserved for the compact top expanding header (76.sdp + status bar inset)
-                Spacer(modifier = Modifier.statusBarsPadding().height(76.dp.sdp))
+                // Space reserved for the compact top expanding header
+                Spacer(modifier = Modifier.statusBarsPadding().height(if (windowInfo.isCompactHeight) 68.dp.sdp else 76.dp.sdp))
 
-                // 2. Scrollable Body: Featured Card, Split Row, Recommendations Song List
+                val sectionGap = if (windowInfo.isCompactHeight) 6.dp.sdp else 10.dp.sdp
+
+                // 2. Scrollable Body: Top Dashboard + Recommendations
                 LazyColumn(
                     state = homeListState,
                     modifier = Modifier
@@ -252,57 +266,95 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = adaptive.horizontalPadding)
                 ) {
-                    item(key = "home_featured", contentType = "featured_card") {
-                        Spacer(modifier = Modifier.height(8.dp.sdp))
-                        // 1. Top Card: Live Current-Song Mini-Player Card (progress scoped inside leaf)
-                        FeaturedSongCard(
-                            track = effectiveCurrentTrack,
-                            isPlaying = isPlaying,
-                            onPlayPauseClick = onPlayPauseClick,
-                            onPreviousClick = onPreviousClick,
-                            onNextClick = onNextClick,
-                            onSeek = { fraction ->
-                                val targetMs = (fraction * playbackManager.durationMs.value.coerceAtLeast(1L)).toLong()
-                                playbackManager.seekTo(targetMs)
-                            },
-                            onTrackClick = onMiniPlayerClick,
-                            onFavoriteClick = { repository.toggleFavorite(effectiveCurrentTrack.id, effectiveCurrentTrack) },
-                            onMoreClick = { selectedMoreTrack = effectiveCurrentTrack }
-                        )
-                    }
+                    if (windowInfo.isExpanded) {
+                        // Landscape / Wide Tablets (>= 840dp): 2-column balanced top dashboard
+                        item(key = "home_tablet_dashboard", contentType = "tablet_dashboard") {
+                            Spacer(modifier = Modifier.height(8.dp.sdp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp.sdp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                FeaturedSongCard(
+                                    track = effectiveCurrentTrack,
+                                    isPlaying = isPlaying,
+                                    onPlayPauseClick = onPlayPauseClick,
+                                    onPreviousClick = onPreviousClick,
+                                    onNextClick = onNextClick,
+                                    onSeek = { fraction ->
+                                        val targetMs = (fraction * playbackManager.durationMs.value.coerceAtLeast(1L)).toLong()
+                                        playbackManager.seekTo(targetMs)
+                                    },
+                                    onTrackClick = onMiniPlayerClick,
+                                    onFavoriteClick = { repository.toggleFavorite(effectiveCurrentTrack.id, effectiveCurrentTrack) },
+                                    onMoreClick = { selectedMoreTrack = effectiveCurrentTrack },
+                                    modifier = Modifier.weight(1.05f)
+                                )
+                                RecommendationCardsRow(
+                                    topPlayedTrack = topPlayedTrack,
+                                    topPlayedCount = repoTopPlayedCount,
+                                    customCoverUri = mostListenedCover,
+                                    enableCoverVideoPlayback = isScreenActive && !isSearchActive && !showEqualizer,
+                                    onTrackClick = onOpenMostListened,
+                                    isPlaying = isPlaying,
+                                    onEqualizerClick = { showEqualizer = true },
+                                    modifier = Modifier.weight(0.95f)
+                                )
+                            }
+                        }
+                    } else {
+                        item(key = "home_featured", contentType = "featured_card") {
+                            Spacer(modifier = Modifier.height(if (windowInfo.isCompactHeight) 4.dp.sdp else 8.dp.sdp))
+                            // 1. Top Card: Live Current-Song Mini-Player Card (progress scoped inside leaf)
+                            FeaturedSongCard(
+                                track = effectiveCurrentTrack,
+                                isPlaying = isPlaying,
+                                onPlayPauseClick = onPlayPauseClick,
+                                onPreviousClick = onPreviousClick,
+                                onNextClick = onNextClick,
+                                onSeek = { fraction ->
+                                    val targetMs = (fraction * playbackManager.durationMs.value.coerceAtLeast(1L)).toLong()
+                                    playbackManager.seekTo(targetMs)
+                                },
+                                onTrackClick = onMiniPlayerClick,
+                                onFavoriteClick = { repository.toggleFavorite(effectiveCurrentTrack.id, effectiveCurrentTrack) },
+                                onMoreClick = { selectedMoreTrack = effectiveCurrentTrack }
+                            )
+                        }
 
-                    item(key = "home_reco_row", contentType = "reco_row") {
-                        Spacer(modifier = Modifier.height(10.dp.sdp))
-                        // 2. Square Card: Most Listened (opens Most Listened Songs; supports custom photo/GIF/video cover) + Equalizer
-                        RecommendationCardsRow(
-                            topPlayedTrack = topPlayedTrack,
-                            topPlayedCount = repoTopPlayedCount,
-                            customCoverUri = mostListenedCover,
-                            enableCoverVideoPlayback = isScreenActive && !isSearchActive && !showEqualizer,
-                            onTrackClick = onOpenMostListened,
-                            isPlaying = isPlaying,
-                            onEqualizerClick = { showEqualizer = true }
-                        )
+                        item(key = "home_reco_row", contentType = "reco_row") {
+                            Spacer(modifier = Modifier.height(sectionGap))
+                            // 2. Square Card: Most Listened + Interactive Equalizer
+                            RecommendationCardsRow(
+                                topPlayedTrack = topPlayedTrack,
+                                topPlayedCount = repoTopPlayedCount,
+                                customCoverUri = mostListenedCover,
+                                enableCoverVideoPlayback = isScreenActive && !isSearchActive && !showEqualizer,
+                                onTrackClick = onOpenMostListened,
+                                isPlaying = isPlaying,
+                                onEqualizerClick = { showEqualizer = true }
+                            )
+                        }
                     }
 
                     item(key = "home_recommendations_header", contentType = "section_header") {
                         val s = LocalEchoStrings.current
-                        Spacer(modifier = Modifier.height(10.dp.sdp))
+                        Spacer(modifier = Modifier.height(sectionGap))
                         // 4. Section Heading: RECOMMENDATIONS + Dynamic Shelf Pills
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = s.ex.recommendationsHeader,
-                                fontSize = 22.sp.ssp,
+                                fontSize = if (windowInfo.isCompactHeight) 19.sp.ssp else 22.sp.ssp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 0.5.sp.ssp,
                                 color = Color(0xFFADA5A9),
-                                modifier = Modifier.padding(bottom = 8.dp.sdp)
+                                modifier = Modifier.padding(bottom = if (windowInfo.isCompactHeight) 6.dp.sdp else 8.dp.sdp)
                             )
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp.sdp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 8.dp.sdp)
+                                    .padding(bottom = if (windowInfo.isCompactHeight) 6.dp.sdp else 8.dp.sdp)
                             ) {
                                 itemsIndexed(
                                     items = HomeRecommendationShelf.entries,
@@ -345,42 +397,101 @@ fun HomeScreen(
                         }
                     }
 
-                    // 5. Song List ranked by persisted listening play counts (long-press drag to reorder)
-                    itemsIndexed(
-                        items = workingRecommended,
-                        key = { _, track -> "home_rec_${track.id}" },
-                        contentType = { _, _ -> "recommended_song" }
-                    ) { index, track ->
-                        val itemKey = "home_rec_${track.id}"
-                        val isDragging = homeDragState.draggedItemKey == itemKey
-                        SongListItem(
-                            track = track,
-                            isPlaying = track.id == currentTrack.id,
-                            onClick = {
-                                GrapheneServices.activePlaybackController().playTrack(
-                                    track.toTrackItem(),
-                                    workingRecommended.map { it.toTrackItem() }
-                                )
-                                onOpenNowPlaying()
-                            },
-                            onMoreClick = { selectedMoreTrack = track },
-                            showDivider = index < workingRecommended.lastIndex,
-                            thumbnailSize = EchoSongRowDefaults.ThumbnailSize.sdp,
-                            thumbnailCornerRadius = EchoSongRowDefaults.ThumbnailCornerRadius.sdp,
-                            titleFontSize = EchoSongRowDefaults.TitleFontSize.ssp,
-                            artistFontSize = EchoSongRowDefaults.ArtistFontSize.ssp,
-                            durationFontSize = EchoSongRowDefaults.DurationFontSize.ssp,
-                            moreIconSize = EchoSongRowDefaults.MoreIconSize.sdp,
-                            titleColor = Color(0xFFADA5A9),
-                            subtitleColor = Color(0xFFADA5A9).copy(alpha = 0.85f),
-                            controlTint = Color(0xFFADA5A9),
-                            dividerColor = Color(0xFFADA5A9).copy(alpha = 0.34f),
-                            dividerStartPadding = EchoSongRowDefaults.ThumbnailSize.sdp + 14.dp.sdp,
-                            alignRightToThumbnail = true,
-                            modifier = Modifier
-                                .echoDragReorderItem(state = homeDragState, itemKey = itemKey)
-                                .then(if (isDragging) Modifier else Modifier.animateItem())
-                        )
+                    // 5. Recommendations: 2-3 column adaptive grid on tablets, drag-reorderable list on phones
+                    if (recoColumns > 1) {
+                        val recoRows = workingRecommended.chunked(recoColumns)
+                        itemsIndexed(
+                            items = recoRows,
+                            key = { idx, row -> "home_rec_grid_${idx}_${row.firstOrNull()?.id.orEmpty()}" },
+                            contentType = { _, _ -> "recommended_song_grid_row" }
+                        ) { _, rowTracks ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp.sdp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp.sdp)
+                            ) {
+                                rowTracks.forEach { track ->
+                                    val tileGlass = com.echo.musicplayer.ui.theme.LocalAppGlassSurface.current
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(16.dp.sdp))
+                                            .background(tileGlass.resolveSurfaceColor(Color(0xFF2D2328).copy(alpha = 0.72f)))
+                                            .border(
+                                                1.dp,
+                                                tileGlass.resolveBorderColor(Color(0xFFADA5A9).copy(alpha = 0.16f)),
+                                                RoundedCornerShape(16.dp.sdp)
+                                            )
+                                            .padding(horizontal = 8.dp.sdp, vertical = 2.dp.sdp)
+                                    ) {
+                                        SongListItem(
+                                            track = track,
+                                            isPlaying = track.id == currentTrack.id,
+                                            onClick = {
+                                                GrapheneServices.activePlaybackController().playTrack(
+                                                    track.toTrackItem(),
+                                                    workingRecommended.map { it.toTrackItem() }
+                                                )
+                                                onOpenNowPlaying()
+                                            },
+                                            onMoreClick = { selectedMoreTrack = track },
+                                            showDivider = false,
+                                            thumbnailSize = EchoSongRowDefaults.ThumbnailSize.sdp,
+                                            thumbnailCornerRadius = EchoSongRowDefaults.ThumbnailCornerRadius.sdp,
+                                            titleFontSize = EchoSongRowDefaults.TitleFontSize.ssp,
+                                            artistFontSize = EchoSongRowDefaults.ArtistFontSize.ssp,
+                                            durationFontSize = EchoSongRowDefaults.DurationFontSize.ssp,
+                                            moreIconSize = EchoSongRowDefaults.MoreIconSize.sdp,
+                                            titleColor = Color(0xFFADA5A9),
+                                            subtitleColor = Color(0xFFADA5A9).copy(alpha = 0.85f),
+                                            controlTint = Color(0xFFADA5A9),
+                                            alignRightToThumbnail = true
+                                        )
+                                    }
+                                }
+                                repeat((recoColumns - rowTracks.size).coerceAtLeast(0)) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = workingRecommended,
+                            key = { _, track -> "home_rec_${track.id}" },
+                            contentType = { _, _ -> "recommended_song" }
+                        ) { index, track ->
+                            val itemKey = "home_rec_${track.id}"
+                            val isDragging = homeDragState.draggedItemKey == itemKey
+                            SongListItem(
+                                track = track,
+                                isPlaying = track.id == currentTrack.id,
+                                onClick = {
+                                    GrapheneServices.activePlaybackController().playTrack(
+                                        track.toTrackItem(),
+                                        workingRecommended.map { it.toTrackItem() }
+                                    )
+                                    onOpenNowPlaying()
+                                },
+                                onMoreClick = { selectedMoreTrack = track },
+                                showDivider = index < workingRecommended.lastIndex,
+                                thumbnailSize = EchoSongRowDefaults.ThumbnailSize.sdp,
+                                thumbnailCornerRadius = EchoSongRowDefaults.ThumbnailCornerRadius.sdp,
+                                titleFontSize = EchoSongRowDefaults.TitleFontSize.ssp,
+                                artistFontSize = EchoSongRowDefaults.ArtistFontSize.ssp,
+                                durationFontSize = EchoSongRowDefaults.DurationFontSize.ssp,
+                                moreIconSize = EchoSongRowDefaults.MoreIconSize.sdp,
+                                titleColor = Color(0xFFADA5A9),
+                                subtitleColor = Color(0xFFADA5A9).copy(alpha = 0.85f),
+                                controlTint = Color(0xFFADA5A9),
+                                dividerColor = Color(0xFFADA5A9).copy(alpha = 0.34f),
+                                dividerStartPadding = EchoSongRowDefaults.ThumbnailSize.sdp + 14.dp.sdp,
+                                alignRightToThumbnail = true,
+                                modifier = Modifier
+                                    .echoDragReorderItem(state = homeDragState, itemKey = itemKey)
+                                    .then(if (isDragging) Modifier else Modifier.animateItem())
+                            )
+                        }
                     }
 
                     item(key = "home_bottom_spacer", contentType = "home_spacer") {

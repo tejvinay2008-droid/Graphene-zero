@@ -68,6 +68,33 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!-- Home Screen Widgets (3x2 & 4x2, resizable & transparent frosted glass) -->
+        <receiver
+            android:name="com.echo.musicplayer.widget.GrapheneWidget3x2Provider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Graphene Zero (3×2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/graphene_widget_3x2_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.echo.musicplayer.widget.GrapheneWidget4x2Provider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Graphene Zero (4×2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/graphene_widget_4x2_info" />
+        </receiver>
     </application>
 
 </manifest>

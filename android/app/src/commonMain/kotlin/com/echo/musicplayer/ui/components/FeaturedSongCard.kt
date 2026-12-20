@@ -100,7 +100,9 @@ fun FeaturedSongCard(
     )
 
     val glassSurface = LocalAppGlassSurface.current
-    val cardRadius = 28.dp.sdp
+    val windowInfo = LocalGrapheneWindowInfo.current
+    val isCompactHeight = windowInfo.isCompactHeight
+    val cardRadius = if (isCompactHeight) 24.dp.sdp else 28.dp.sdp
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -114,13 +116,16 @@ fun FeaturedSongCard(
                 onClick = onTrackClick
             )
     ) {
-        val artSize = 156.dp.sdp.coerceAtMost(maxWidth * 0.42f)
-        val horizGap = 16.dp.sdp
-        val cardPadH = 18.dp.sdp
+        val baseArt = if (isCompactHeight) 124.dp.sdp else 156.dp.sdp
+        val artSize = baseArt.coerceAtMost(maxWidth * 0.42f)
+        val horizGap = if (isCompactHeight) 12.dp.sdp else 16.dp.sdp
+        val cardPadH = if (isCompactHeight) 14.dp.sdp else 18.dp.sdp
+        val cardPadTop = if (isCompactHeight) 12.dp.sdp else 18.dp.sdp
+        val cardPadBottom = if (isCompactHeight) 12.dp.sdp else 16.dp.sdp
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = cardPadH, end = cardPadH, top = 18.dp.sdp, bottom = 16.dp.sdp)
+                .padding(start = cardPadH, end = cardPadH, top = cardPadTop, bottom = cardPadBottom)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -237,7 +242,7 @@ fun FeaturedSongCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp.sdp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp.sdp else 14.dp.sdp))
 
             // Isolated live playback timestamps and GPU-scaled scrubber so card art/title never recompose on ticks
             FeaturedCardProgressSection(

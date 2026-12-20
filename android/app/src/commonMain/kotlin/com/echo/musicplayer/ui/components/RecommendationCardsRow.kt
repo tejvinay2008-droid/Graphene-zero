@@ -74,9 +74,15 @@ fun RecommendationCardsRow(
     modifier: Modifier = Modifier
 ) {
     val topPlayedInteraction = remember { MutableInteractionSource() }
+    val windowInfo = LocalGrapheneWindowInfo.current
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val cardSize = 136.dp.sdp.coerceAtMost(maxWidth * 0.42f)
-        val rowGap = 14.dp.sdp
+        val baseCardSize = when {
+            windowInfo.isCompactHeight -> 118.dp.sdp
+            windowInfo.isTablet -> 146.dp.sdp
+            else -> 136.dp.sdp
+        }
+        val cardSize = baseCardSize.coerceAtMost(maxWidth * 0.42f)
+        val rowGap = if (windowInfo.isCompactHeight) 10.dp.sdp else 14.dp.sdp
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(rowGap)

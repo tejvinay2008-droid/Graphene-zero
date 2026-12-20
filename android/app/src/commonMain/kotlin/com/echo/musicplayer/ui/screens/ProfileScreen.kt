@@ -17,33 +17,37 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,12 +87,11 @@ import com.echo.musicplayer.model.Track
 import com.echo.musicplayer.platform.PlatformImagePicker
 import com.echo.musicplayer.platform.PlatformStorage
 import com.echo.musicplayer.platform.echoIoDispatcher
-import com.echo.musicplayer.settings.AppStyleMode
 import com.echo.musicplayer.settings.EchoPreferencesManager
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
 import com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.MobileBottomSheet
-import com.echo.musicplayer.ui.components.SongListItem
 import com.echo.musicplayer.ui.components.echoHorizontalCutoutPadding
 import com.echo.musicplayer.ui.components.echoPressScale
 import com.echo.musicplayer.ui.components.sdp
@@ -112,11 +115,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class ProfilePreviewTrackItem(
+    val track: Track,
+    val playCount: Int
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     currentTrack: Track,
     isScreenActive: Boolean = true,
+    onBackClick: () -> Unit = {},
     onOpenNowPlaying: () -> Unit = {},
     onOpenMostListened: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
@@ -131,6 +140,7 @@ fun ProfileScreen(
     val repository = remember { MusicRepository.instance }
     val glassSurface = LocalAppGlassSurface.current
     val adaptive = LocalEchoAdaptiveMetrics.current
+    val windowInfo = LocalGrapheneWindowInfo.current
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val miniBarPadding = LocalEchoBottomBarPadding.current
 
@@ -150,14 +160,22 @@ fun ProfileScreen(
     val history by repository.history.collectAsState()
     val tracks by repository.tracks.collectAsState()
 
-    val effectiveTracksPlayed = remember(totalPlayCount, history.size, tracks.size) {
+    val effectiveTracksPlayed = remember(totalPlayCount, history.size) {
         totalPlayCount.coerceAtLeast(history.size)
     }
-    val topTracks = remember(mostListenedEntries, history, tracks) {
-        val ranked = mostListenedEntries.map { it.track }.ifEmpty {
-            history.map { it.track }.ifEmpty { tracks }
+    val previewTracks = remember(mostListenedEntries, history, tracks) {
+        if (mostListenedEntries.isNotEmpty()) {
+            mostListenedEntries
+                .distinctBy { it.track.id }
+                .take(4)
+                .map { ProfilePreviewTrackItem(it.track, it.playCount) }
+        } else {
+            val fallback = history.map { it.track }.ifEmpty { tracks }
+            fallback
+                .distinctBy { it.id }
+                .take(4)
+                .map { ProfilePreviewTrackItem(it, 0) }
         }
-        ranked.distinctBy { it.id }.take(5)
     }
 
     var showEditProfileSheet by remember { mutableStateOf(false) }
@@ -171,11 +189,11 @@ fun ProfileScreen(
     val cardFill = glassSurface.resolveSurfaceColor(EchoSurface)
     val variantFill = glassSurface.resolveVariantColor(EchoSurfaceVariant)
     val cardBorder = glassSurface.resolveBorderColor(EchoBorder.copy(alpha = 0.55f))
-    val useGlassStroke = glassSurface.isTranslucentShell
+    val analyticsDividerColor = glassSurface.resolveBorderColor(Color(0xFF3F353A))
 
     val listState = rememberEchoLazyListState(
         scrollKey = "user_profile_screen",
-        itemCount = 4
+        itemCount = 5
     )
 
     Box(
@@ -193,6 +211,26 @@ fun ProfileScreen(
             .echoHorizontalCutoutPadding()
             .padding(horizontal = adaptive.horizontalPadding)
 
+        @Composable
+        fun CenteredProfileSection(content: @Composable () -> Unit) {
+            Box(
+                modifier = horizontalItemPadding,
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(
+                    modifier = if (windowInfo.isTablet) {
+                        Modifier
+                            .widthIn(max = if (windowInfo.isExpanded) 960.dp else 760.dp)
+                            .fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                ) {
+                    content()
+                }
+            }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -202,93 +240,145 @@ fun ProfileScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp.sdp)
         ) {
-            // 1. Flush-Top Full-Bleed Playlist-Style Hero Cover (No grid, downward fade into page backdrop)
+            // 1. Full-Bleed Hero Header with Top Back / Edit Controls & Bottom Identity Block
             item(key = "profile_hero_card", contentType = "profile_hero") {
                 ProfileHeroIdentityCard(
                     displayName = displayName,
                     handle = userHandle,
                     bio = userBio,
                     heroCoverUri = bannerUri?.takeIf { it.isNotBlank() } ?: avatarUri?.takeIf { it.isNotBlank() },
-                    fallbackTrackArtworkUri = topTracks.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri
+                    fallbackTrackArtworkUri = previewTracks.firstOrNull { it.track.artworkUri.isNotBlank() }?.track?.artworkUri
                         ?: currentTrack.takeIf { it.id != "none" && it.artworkUri.isNotBlank() }?.artworkUri,
-                    cardFill = cardFill,
                     isScreenActive = isScreenActive && !showEditProfileSheet,
+                    onBackClick = onBackClick,
                     onEditProfileClick = { showEditProfileSheet = true }
                 )
             }
 
-            // 2. Listening Activity & Library Stats Row (3-Column Equal Stat Tiles, 16.sdp corners)
+            // 2. Structured 3-Column Listening Analytics Card (Plays | Playlists | Following)
             item(key = "profile_stats_row", contentType = "profile_stats") {
-                Row(
-                    modifier = horizontalItemPadding,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp.sdp)
-                ) {
-                    ProfileStatTile(
-                        value = effectiveTracksPlayed.toString(),
-                        label = "Tracks Played",
-                        tileFill = cardFill,
-                        tileBorder = cardBorder,
-                        useStrongStroke = useGlassStroke,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ProfileStatTile(
-                        value = playlists.size.toString(),
-                        label = "Playlists",
-                        tileFill = cardFill,
-                        tileBorder = cardBorder,
-                        useStrongStroke = useGlassStroke,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ProfileStatTile(
-                        value = followedArtists.size.toString(),
-                        label = "Following",
-                        tileFill = cardFill,
-                        tileBorder = cardBorder,
-                        useStrongStroke = useGlassStroke,
-                        modifier = Modifier.weight(1f)
+                CenteredProfileSection {
+                    ProfileAnalyticsSummaryCard(
+                        playsCount = effectiveTracksPlayed,
+                        playlistsCount = playlists.size,
+                        followingCount = followedArtists.size,
+                        cardFill = cardFill,
+                        cardBorder = cardBorder,
+                        dividerColor = analyticsDividerColor
                     )
                 }
             }
 
-            // 3. Music Taste & Top Picks Card (22.sdp corners)
-            item(key = "profile_taste_card", contentType = "profile_taste") {
-                Box(modifier = horizontalItemPadding) {
-                    ProfileTasteAndTopPicksCard(
-                        preferredLanguages = preferredLanguages,
-                        followedArtists = followedArtists,
-                        topTracks = topTracks,
-                        currentTrackId = currentTrack.id,
-                        cardFill = cardFill,
-                        variantFill = variantFill,
-                        cardBorder = cardBorder,
-                        dividerColor = glassSurface.dividerColor,
-                        onEditTaste = onEditTaste,
-                        onArtistClick = onOpenArtist,
-                        onTrackClick = { clicked ->
-                            GrapheneServices.activePlaybackController().playTrack(
-                                clicked.toTrackItem(),
-                                topTracks.map { it.toTrackItem() }
+            if (windowInfo.isExpanded) {
+                // Expanded / Landscape Tablets: Balanced 2-Column Arrangement (Taste+Artists left, MostListened+Actions right)
+                item(key = "profile_tablet_two_col", contentType = "profile_tablet_two_col") {
+                    CenteredProfileSection {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp.sdp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                ProfileTasteAndArtistsCard(
+                                    preferredLanguages = preferredLanguages,
+                                    followedArtists = followedArtists,
+                                    cardFill = cardFill,
+                                    variantFill = variantFill,
+                                    cardBorder = cardBorder,
+                                    onEditTaste = onEditTaste,
+                                    onArtistClick = onOpenArtist
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(14.dp.sdp)
+                            ) {
+                                if (previewTracks.isNotEmpty()) {
+                                    ProfileMostListenedPreviewCard(
+                                        previewTracks = previewTracks,
+                                        currentTrackId = currentTrack.id,
+                                        cardFill = cardFill,
+                                        variantFill = variantFill,
+                                        cardBorder = cardBorder,
+                                        dividerColor = glassSurface.dividerColor,
+                                        onTrackClick = { clicked ->
+                                            GrapheneServices.activePlaybackController().playTrack(
+                                                clicked.toTrackItem(),
+                                                previewTracks.map { it.track.toTrackItem() }
+                                            )
+                                            onOpenNowPlaying()
+                                        },
+                                        onSeeAllMostListened = onOpenMostListened
+                                    )
+                                }
+                                ProfileQuickShortcutsCard(
+                                    cardFill = cardFill,
+                                    variantFill = variantFill,
+                                    cardBorder = cardBorder,
+                                    dividerColor = glassSurface.dividerColor,
+                                    onOpenMostListened = onOpenMostListened,
+                                    onOpenHistory = onOpenHistory,
+                                    onOpenSettings = onOpenSettings,
+                                    onOpenBackupSettings = onOpenBackupSettings
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 3. Music Taste & Top Artists Card (22.sdp corners)
+                item(key = "profile_taste_card", contentType = "profile_taste") {
+                    CenteredProfileSection {
+                        ProfileTasteAndArtistsCard(
+                            preferredLanguages = preferredLanguages,
+                            followedArtists = followedArtists,
+                            cardFill = cardFill,
+                            variantFill = variantFill,
+                            cardBorder = cardBorder,
+                            onEditTaste = onEditTaste,
+                            onArtistClick = onOpenArtist
+                        )
+                    }
+                }
+
+                // 4. Most Listened Preview Card (Top 4 Tracks + Play-Count Pills + See All)
+                if (previewTracks.isNotEmpty()) {
+                    item(key = "profile_most_listened_card", contentType = "profile_most_listened") {
+                        CenteredProfileSection {
+                            ProfileMostListenedPreviewCard(
+                                previewTracks = previewTracks,
+                                currentTrackId = currentTrack.id,
+                                cardFill = cardFill,
+                                variantFill = variantFill,
+                                cardBorder = cardBorder,
+                                dividerColor = glassSurface.dividerColor,
+                                onTrackClick = { clicked ->
+                                    GrapheneServices.activePlaybackController().playTrack(
+                                        clicked.toTrackItem(),
+                                        previewTracks.map { it.track.toTrackItem() }
+                                    )
+                                    onOpenNowPlaying()
+                                },
+                                onSeeAllMostListened = onOpenMostListened
                             )
-                            onOpenNowPlaying()
-                        },
-                        onSeeAllMostListened = onOpenMostListened
-                    )
+                        }
+                    }
                 }
-            }
 
-            // 4. Quick Shortcuts Card (22.sdp corners)
-            item(key = "profile_shortcuts_card", contentType = "profile_shortcuts") {
-                Box(modifier = horizontalItemPadding) {
-                    ProfileQuickShortcutsCard(
-                        cardFill = cardFill,
-                        variantFill = variantFill,
-                        cardBorder = cardBorder,
-                        dividerColor = glassSurface.dividerColor,
-                        onOpenMostListened = onOpenMostListened,
-                        onOpenHistory = onOpenHistory,
-                        onOpenSettings = onOpenSettings,
-                        onOpenBackupSettings = onOpenBackupSettings
-                    )
+                // 5. Quick Actions Card (22.sdp corners)
+                item(key = "profile_shortcuts_card", contentType = "profile_shortcuts") {
+                    CenteredProfileSection {
+                        ProfileQuickShortcutsCard(
+                            cardFill = cardFill,
+                            variantFill = variantFill,
+                            cardBorder = cardBorder,
+                            dividerColor = glassSurface.dividerColor,
+                            onOpenMostListened = onOpenMostListened,
+                            onOpenHistory = onOpenHistory,
+                            onOpenSettings = onOpenSettings,
+                            onOpenBackupSettings = onOpenBackupSettings
+                        )
+                    }
                 }
             }
         }
@@ -299,6 +389,7 @@ fun ProfileScreen(
                 initialHandle = userHandle,
                 initialBio = userBio,
                 heroCoverUri = bannerUri?.takeIf { it.isNotBlank() } ?: avatarUri?.takeIf { it.isNotBlank() },
+                isPreviewActive = isScreenActive,
                 modifier = Modifier.zIndex(20f),
                 onDismiss = { showEditProfileSheet = false },
                 onSaveText = { newName, newHandle, newBio ->
@@ -332,21 +423,25 @@ private fun ProfileHeroIdentityCard(
     bio: String,
     heroCoverUri: String?,
     fallbackTrackArtworkUri: String?,
-    cardFill: Color,
     isScreenActive: Boolean,
+    onBackClick: () -> Unit,
     onEditProfileClick: () -> Unit
 ) {
     val resolvedHeroUri = heroCoverUri?.takeIf { it.isNotBlank() }
         ?: fallbackTrackArtworkUri?.takeIf { it.isNotBlank() }
 
+    val backInteraction = remember { MutableInteractionSource() }
     val editInteraction = remember { MutableInteractionSource() }
+    val windowInfo = LocalGrapheneWindowInfo.current
+    val heroHeightDp = (windowInfo.windowHeightDp * if (windowInfo.isTablet) 0.36f else 0.38f)
+        .coerceIn(210.dp, 360.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(360.dp.sdp)
+            .height(heroHeightDp)
     ) {
-        // Flush-top full-bleed cover media (photo / GIF / muted looping video) with seamless bottom fade
+        // Full-bleed hero media (Image / GIF / muted looping Video) with smooth bottom fade into background
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -356,8 +451,8 @@ private fun ProfileHeroIdentityCard(
                     drawRect(
                         brush = Brush.verticalGradient(
                             0.0f to Color.White,
-                            0.44f to Color.White,
-                            0.80f to Color.White.copy(alpha = 0.28f),
+                            0.48f to Color.White,
+                            0.84f to Color.White.copy(alpha = 0.25f),
                             1.0f to Color.Transparent
                         ),
                         blendMode = BlendMode.DstIn
@@ -381,7 +476,7 @@ private fun ProfileHeroIdentityCard(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0xFF3B2C35),
+                                    Color(0xFF42323A),
                                     Color(0xFF2D2328),
                                     Color(0xFF1F191C)
                                 )
@@ -391,79 +486,66 @@ private fun ProfileHeroIdentityCard(
             }
         }
 
-        // Subtle legibility scrim behind top header & centered text (fades cleanly to transparent at bottom edge)
+        // Smooth dark gradient scrim ensuring crisp top icons and sharp bottom identity text
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.34f),
-                        0.32f to Color.Transparent,
-                        0.66f to Color.Black.copy(alpha = 0.48f),
-                        0.92f to Color.Black.copy(alpha = 0.22f),
+                        0.0f to Color.Black.copy(alpha = 0.42f),
+                        0.28f to Color.Transparent,
+                        0.55f to Color.Black.copy(alpha = 0.34f),
+                        0.86f to Color.Black.copy(alpha = 0.68f),
                         1.0f to Color.Transparent
                     )
                 )
         )
 
-        // Centered identity overlay positioned in the lower fade (matches Favorite playlist hero)
-        Column(
+        // Clean top navigation & edit controls bar
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .echoHorizontalCutoutPadding()
-                .padding(horizontal = 24.dp.sdp, vertical = 18.dp.sdp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 16.dp.sdp, vertical = 10.dp.sdp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = displayName,
-                fontSize = 28.sp.ssp,
-                fontWeight = FontWeight.Black,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(3.dp.sdp))
-
-            Text(
-                text = handle,
-                fontSize = 13.5.sp.ssp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFD0C9CC),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-
-            if (bio.isNotBlank()) {
-                Spacer(modifier = Modifier.height(5.dp.sdp))
-                Text(
-                    text = bio,
-                    fontSize = 12.5.sp.ssp,
-                    color = Color(0xFFADA5A9),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp.sdp)
+            Box(
+                modifier = Modifier
+                    .size(40.dp.sdp)
+                    .echoPressScale(backInteraction, 0.92f)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2D2328).copy(alpha = 0.68f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .clickable(
+                        interactionSource = backInteraction,
+                        indication = null,
+                        onClick = onBackClick
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp.sdp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp.sdp))
-
             Row(
                 modifier = Modifier
-                    .echoPressScale(editInteraction, 0.96f)
+                    .echoPressScale(editInteraction, 0.95f)
                     .clip(RoundedCornerShape(50))
-                    .background(cardFill)
-                    .border(1.dp, Color(0xFFADA5A9).copy(alpha = 0.32f), RoundedCornerShape(50))
+                    .background(Color(0xFF2D2328).copy(alpha = 0.68f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
                     .clickable(
                         interactionSource = editInteraction,
                         indication = null,
                         onClick = onEditProfileClick
                     )
-                    .padding(horizontal = 18.dp.sdp, vertical = 9.dp.sdp),
+                    .padding(horizontal = 15.dp.sdp, vertical = 8.dp.sdp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp.sdp)
             ) {
@@ -481,32 +563,126 @@ private fun ProfileHeroIdentityCard(
                 )
             }
         }
+
+        // Crisp identity block anchored at bottom of hero scrim
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .echoHorizontalCutoutPadding()
+                .padding(horizontal = 20.dp.sdp, vertical = 18.dp.sdp),
+            verticalArrangement = Arrangement.spacedBy(6.dp.sdp)
+        ) {
+            Text(
+                text = displayName,
+                fontSize = 26.sp.ssp,
+                fontWeight = FontWeight.Black,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                    .padding(horizontal = 10.dp.sdp, vertical = 4.dp.sdp)
+            ) {
+                Text(
+                    text = handle,
+                    fontSize = 12.sp.ssp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (bio.isNotBlank()) {
+                Text(
+                    text = bio,
+                    fontSize = 13.sp.ssp,
+                    lineHeight = 18.sp.ssp,
+                    color = Color(0xFFD6CFD3),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun ProfileStatTile(
+private fun ProfileAnalyticsSummaryCard(
+    playsCount: Int,
+    playlistsCount: Int,
+    followingCount: Int,
+    cardFill: Color,
+    cardBorder: Color,
+    dividerColor: Color
+) {
+    val shape = RoundedCornerShape(22.dp.sdp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardFill)
+            .border(1.dp, cardBorder, shape)
+            .padding(vertical = 16.dp.sdp, horizontal = 8.dp.sdp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ProfileAnalyticsColumn(
+            icon = Icons.Rounded.GraphicEq,
+            value = playsCount.toString(),
+            label = "Plays",
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(42.dp.sdp)
+                .background(dividerColor)
+        )
+        ProfileAnalyticsColumn(
+            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+            value = playlistsCount.toString(),
+            label = "Playlists",
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(42.dp.sdp)
+                .background(dividerColor)
+        )
+        ProfileAnalyticsColumn(
+            icon = Icons.Rounded.People,
+            value = followingCount.toString(),
+            label = "Following",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ProfileAnalyticsColumn(
+    icon: ImageVector,
     value: String,
     label: String,
-    tileFill: Color,
-    tileBorder: Color,
-    useStrongStroke: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp.sdp)
     Column(
-        modifier = modifier
-            .clip(shape)
-            .background(tileFill)
-            .border(
-                width = 1.dp,
-                color = if (useStrongStroke) tileBorder else EchoBorder.copy(alpha = 0.55f),
-                shape = shape
-            )
-            .padding(horizontal = 10.dp.sdp, vertical = 14.dp.sdp),
+        modifier = modifier.padding(horizontal = 6.dp.sdp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(4.dp.sdp)
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color(0xFFADA5A9),
+            modifier = Modifier.size(16.dp.sdp)
+        )
         Text(
             text = value,
             fontSize = 20.sp.ssp,
@@ -514,10 +690,9 @@ private fun ProfileStatTile(
             color = Color.White,
             maxLines = 1
         )
-        Spacer(modifier = Modifier.height(3.dp.sdp))
         Text(
             text = label,
-            fontSize = 11.sp.ssp,
+            fontSize = 11.5.sp.ssp,
             fontWeight = FontWeight.SemiBold,
             color = Color(0xFFADA5A9),
             maxLines = 1,
@@ -529,23 +704,17 @@ private fun ProfileStatTile(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProfileTasteAndTopPicksCard(
+private fun ProfileTasteAndArtistsCard(
     preferredLanguages: List<String>,
     followedArtists: List<Artist>,
-    topTracks: List<Track>,
-    currentTrackId: String,
     cardFill: Color,
     variantFill: Color,
     cardBorder: Color,
-    dividerColor: Color,
     onEditTaste: () -> Unit,
-    onArtistClick: (Artist) -> Unit,
-    onTrackClick: (Track) -> Unit,
-    onSeeAllMostListened: () -> Unit
+    onArtistClick: (Artist) -> Unit
 ) {
     val shape = RoundedCornerShape(22.dp.sdp)
     val editTasteInteraction = remember { MutableInteractionSource() }
-    val seeAllInteraction = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
@@ -591,7 +760,6 @@ private fun ProfileTasteAndTopPicksCard(
 
         Spacer(modifier = Modifier.height(12.dp.sdp))
 
-        // Preferred Languages Pills
         if (preferredLanguages.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp.sdp),
@@ -619,11 +787,10 @@ private fun ProfileTasteAndTopPicksCard(
             Text(
                 text = "No preferred languages selected yet — tap Edit Taste to personalize.",
                 fontSize = 12.sp.ssp,
-                color = Color(0xFF8F878B)
+                color = Color(0xFFADA5A9)
             )
         }
 
-        // Top Followed Artists Horizontal Row
         if (followedArtists.isNotEmpty()) {
             Spacer(modifier = Modifier.height(16.dp.sdp))
             Text(
@@ -656,7 +823,7 @@ private fun ProfileTasteAndTopPicksCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(60.dp.sdp)
+                                .size(62.dp.sdp)
                                 .clip(CircleShape)
                                 .background(variantFill)
                                 .border(1.dp, Color(0xFFADA5A9).copy(alpha = 0.35f), CircleShape),
@@ -680,12 +847,12 @@ private fun ProfileTasteAndTopPicksCard(
                                 }
                             )
                         }
-                        Spacer(modifier = Modifier.height(5.dp.sdp))
+                        Spacer(modifier = Modifier.height(6.dp.sdp))
                         Text(
                             text = artist.name,
-                            fontSize = 11.sp.ssp,
+                            fontSize = 11.5.sp.ssp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFADA5A9),
+                            color = Color(0xFFD6CFD3),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
@@ -694,48 +861,151 @@ private fun ProfileTasteAndTopPicksCard(
                 }
             }
         }
+    }
+}
 
-        // Top Most Listened Tracks
-        if (topTracks.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(16.dp.sdp))
+@Composable
+private fun ProfileMostListenedPreviewCard(
+    previewTracks: List<ProfilePreviewTrackItem>,
+    currentTrackId: String,
+    cardFill: Color,
+    variantFill: Color,
+    cardBorder: Color,
+    dividerColor: Color,
+    onTrackClick: (Track) -> Unit,
+    onSeeAllMostListened: () -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp.sdp)
+    val seeAllInteraction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardFill)
+            .border(1.dp, cardBorder, shape)
+            .padding(horizontal = 18.dp.sdp, vertical = 16.dp.sdp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "MOST LISTENED PREVIEW",
+                fontSize = 12.sp.ssp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.8.sp,
+                color = Color(0xFFADA5A9)
+            )
+            Text(
+                text = "See All",
+                fontSize = 12.sp.ssp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier
+                    .echoPressScale(seeAllInteraction, 0.94f)
+                    .clickable(
+                        interactionSource = seeAllInteraction,
+                        indication = null,
+                        onClick = onSeeAllMostListened
+                    )
+                    .padding(horizontal = 6.dp.sdp, vertical = 2.dp.sdp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp.sdp))
+
+        previewTracks.forEachIndexed { idx, item ->
+            val track = item.track
+            val isActive = track.id == currentTrackId
+            val rowInteraction = remember { MutableInteractionSource() }
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .echoPressScale(rowInteraction, 0.98f)
+                    .clickable(
+                        interactionSource = rowInteraction,
+                        indication = null,
+                        onClick = { onTrackClick(track) }
+                    )
+                    .padding(vertical = 8.dp.sdp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Top Most Listened",
-                    fontSize = 13.sp.ssp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "See All",
-                    fontSize = 12.sp.ssp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFADA5A9),
+                Box(
                     modifier = Modifier
-                        .echoPressScale(seeAllInteraction, 0.94f)
-                        .clickable(
-                            interactionSource = seeAllInteraction,
-                            indication = null,
-                            onClick = onSeeAllMostListened
+                        .size(48.dp.sdp)
+                        .clip(RoundedCornerShape(12.dp.sdp))
+                        .background(variantFill)
+                        .border(
+                            width = 1.dp,
+                            color = if (isActive) Color.White.copy(alpha = 0.45f) else Color(0xFFADA5A9).copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(12.dp.sdp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GrapheneCoverMedia(
+                        coverUri = track.artworkUri,
+                        mediaType = detectCoverMediaType(track.artworkUri),
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        enableVideoPlayback = false,
+                        artistName = track.artist,
+                        modifier = Modifier.fillMaxSize(),
+                        fallback = {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = Color(0xFFADA5A9),
+                                modifier = Modifier.size(20.dp.sdp)
+                            )
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp.sdp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        fontSize = 14.sp.ssp,
+                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp.sdp))
+                    Text(
+                        text = track.artist,
+                        fontSize = 12.sp.ssp,
+                        color = Color(0xFFADA5A9),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (item.playCount > 0) {
+                    Spacer(modifier = Modifier.width(8.dp.sdp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(variantFill)
+                            .border(1.dp, Color(0xFFADA5A9).copy(alpha = 0.22f), RoundedCornerShape(50))
+                            .padding(horizontal = 9.dp.sdp, vertical = 4.dp.sdp)
+                    ) {
+                        Text(
+                            text = if (item.playCount == 1) "1 play" else "${item.playCount} plays",
+                            fontSize = 10.5.sp.ssp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFD6CFD3),
+                            maxLines = 1
                         )
-                        .padding(horizontal = 6.dp.sdp, vertical = 2.dp.sdp)
-                )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(8.dp.sdp))
-            topTracks.forEachIndexed { idx, track ->
-                SongListItem(
-                    track = track,
-                    isPlaying = track.id == currentTrackId,
-                    onClick = { onTrackClick(track) },
-                    showDivider = idx < topTracks.lastIndex,
-                    dividerColor = dividerColor,
-                    titleColor = Color.White,
-                    subtitleColor = Color(0xFFADA5A9),
-                    controlTint = Color(0xFFADA5A9)
-                )
+
+            if (idx < previewTracks.lastIndex) {
+                HorizontalDivider(color = dividerColor)
             }
         }
     }
@@ -762,7 +1032,7 @@ private fun ProfileQuickShortcutsCard(
             .padding(vertical = 8.dp.sdp)
     ) {
         Text(
-            text = "QUICK SHORTCUTS",
+            text = "QUICK ACTIONS",
             fontSize = 11.5.sp.ssp,
             fontWeight = FontWeight.Black,
             letterSpacing = 0.8.sp,
@@ -855,7 +1125,7 @@ private fun ProfileShortcutRow(
             Text(
                 text = subtitle,
                 fontSize = 11.5.sp.ssp,
-                color = Color(0xFF8F878B),
+                color = Color(0xFFADA5A9),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -875,6 +1145,7 @@ private fun EditProfileBottomSheet(
     initialHandle: String,
     initialBio: String,
     heroCoverUri: String?,
+    isPreviewActive: Boolean,
     onDismiss: () -> Unit,
     onSaveText: (String, String, String) -> Unit,
     onPickCover: () -> Unit,
@@ -888,15 +1159,17 @@ private fun EditProfileBottomSheet(
 
     MobileBottomSheet(
         onDismiss = onDismiss,
-        maxHeightFraction = 0.86f,
+        maxHeightFraction = 0.88f,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 20.dp.sdp, vertical = 12.dp.sdp),
+            verticalArrangement = Arrangement.spacedBy(12.dp.sdp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -905,18 +1178,76 @@ private fun EditProfileBottomSheet(
             ) {
                 Text(
                     text = "Edit Profile",
-                    fontSize = 18.sp,
+                    fontSize = 18.sp.ssp,
                     fontWeight = FontWeight.Black,
                     color = EchoTextPrimary
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(32.dp.sdp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close",
                         tint = EchoTextSecondary
+                    )
+                }
+            }
+
+            // Cover Media Preview
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp.sdp)
+                    .clip(RoundedCornerShape(16.dp.sdp))
+                    .background(EchoSurfaceVariant)
+                    .border(1.dp, EchoBorder.copy(alpha = 0.55f), RoundedCornerShape(16.dp.sdp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!heroCoverUri.isNullOrBlank()) {
+                    GrapheneCoverMedia(
+                        coverUri = heroCoverUri,
+                        mediaType = detectCoverMediaType(heroCoverUri),
+                        contentDescription = "Profile Cover Preview",
+                        contentScale = ContentScale.Crop,
+                        enableVideoPlayback = isPreviewActive,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp.sdp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            tint = EchoTextSecondary,
+                            modifier = Modifier.size(26.dp.sdp)
+                        )
+                        Text(
+                            text = "No custom hero cover selected",
+                            fontSize = 11.5.sp.ssp,
+                            color = EchoTextSecondary
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp.sdp)
+            ) {
+                ProfileMediaActionChip(
+                    icon = Icons.Rounded.AddPhotoAlternate,
+                    label = "Change Cover (Image / GIF / Video)",
+                    onClick = onPickCover,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!heroCoverUri.isNullOrBlank()) {
+                    ProfileMediaActionChip(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = "Clear",
+                        onClick = onClearCover
                     )
                 }
             }
@@ -937,38 +1268,23 @@ private fun EditProfileBottomSheet(
                 label = "Bio",
                 value = bioInput,
                 onValueChange = { bioInput = it },
-                placeholder = "Music & Spatial Audio Enthusiast"
+                placeholder = "Music & Spatial Audio Enthusiast",
+                singleLine = false,
+                maxLines = 3
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ProfileMediaActionChip(
-                    icon = Icons.Rounded.AddPhotoAlternate,
-                    label = if (heroCoverUri.isNullOrBlank()) "Pick Cover (Image / GIF / Video)" else "Change Cover Media",
-                    onClick = onPickCover,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!heroCoverUri.isNullOrBlank()) {
-                    ProfileMediaActionChip(
-                        icon = Icons.Rounded.DeleteOutline,
-                        label = "Clear",
-                        onClick = onClearCover
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(4.dp.sdp))
 
-            Spacer(modifier = Modifier.height(6.dp))
-
+            val saveInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(50.dp.sdp)
+                    .echoPressScale(saveInteraction, 0.98f)
                     .clip(RoundedCornerShape(50))
                     .background(Color.White)
                     .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = saveInteraction,
                         indication = null,
                         onClick = { onSaveText(nameInput, handleInput, bioInput) }
                     ),
@@ -976,12 +1292,11 @@ private fun EditProfileBottomSheet(
             ) {
                 Text(
                     text = "Save Profile",
-                    fontSize = 14.5.sp,
+                    fontSize = 14.5.sp.ssp,
                     fontWeight = FontWeight.Black,
                     color = Color(0xFF2D2328)
                 )
             }
-            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }
@@ -991,37 +1306,40 @@ private fun ProfileSheetField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
-    placeholder: String
+    placeholder: String,
+    singleLine: Boolean = true,
+    maxLines: Int = 1
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp.sdp)) {
         Text(
             text = label,
-            fontSize = 11.5.sp,
+            fontSize = 11.5.sp.ssp,
             fontWeight = FontWeight.Bold,
             color = EchoTextSecondary
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.dp.sdp))
                 .background(EchoSurfaceVariant)
-                .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(12.dp.sdp))
+                .padding(horizontal = 12.dp.sdp, vertical = 10.dp.sdp)
         ) {
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    fontSize = 14.sp,
+                    fontSize = 14.sp.ssp,
                     color = EchoTextSecondary.copy(alpha = 0.6f)
                 )
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                singleLine = true,
+                singleLine = singleLine,
+                maxLines = maxLines,
                 textStyle = TextStyle(
                     color = EchoTextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 14.sp.ssp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 cursorBrush = SolidColor(Color.White),
@@ -1038,17 +1356,19 @@ private fun ProfileMediaActionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .echoPressScale(interaction, 0.96f)
+            .clip(RoundedCornerShape(12.dp.sdp))
             .background(EchoSurfaceVariant)
-            .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(12.dp.sdp))
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp.sdp, vertical = 10.dp.sdp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1056,14 +1376,16 @@ private fun ProfileMediaActionChip(
             imageVector = icon,
             contentDescription = null,
             tint = EchoTextPrimary,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(16.dp.sdp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(6.dp.sdp))
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = 12.sp.ssp,
             fontWeight = FontWeight.SemiBold,
-            color = EchoTextPrimary
+            color = EchoTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

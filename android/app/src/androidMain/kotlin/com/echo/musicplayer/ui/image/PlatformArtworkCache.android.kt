@@ -1,7 +1,11 @@
 package com.echo.musicplayer.ui.image
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -15,11 +19,59 @@ actual object PlatformArtworkCache {
     private const val DISK_CACHE_DIR_NAME = "artwork_disk_cache"
     private const val MAX_DISK_CACHE_BYTES = 160L * 1024L * 1024L
 
+    @Volatile
+    private var cachedIsLowRam: Boolean = false
+
+    @Volatile
+    private var cachedMemoryClassMb: Int = 0
+
+    fun configureMemoryBudget(context: Context) {
+        runCatching {
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return@runCatching
+            cachedIsLowRam = am.isLowRamDevice
+            cachedMemoryClassMb = am.memoryClass
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun onSystemTrimMemory(level: Int) {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                memoryLruCache.evictAll()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                trimMemoryToFraction(0.5f)
+            }
+        }
+    }
+
+    actual fun isLowRamDevice(): Boolean =
+        cachedIsLowRam || (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && cachedMemoryClassMb in 1..192)
+
+    actual fun trimMemoryToFraction(keepFraction: Float) {
+        val targetKb = (memoryLruCache.maxSize() * keepFraction.coerceIn(0f, 1f)).toInt()
+        if (targetKb <= 0) {
+            memoryLruCache.evictAll()
+        } else {
+            memoryLruCache.trimToSize(targetKb)
+        }
+    }
+
     private val memoryLruCache: LruCache<String, ImageBitmap> by lazy {
-        // Dynamically size RAM LRU to ~20% of available app heap (between 16 MiB and 128 MiB)
-        val maxBytes = (Runtime.getRuntime().maxMemory() / 5L)
-            .coerceIn(16L * 1024L * 1024L, 128L * 1024L * 1024L)
-        val maxKb = (maxBytes / 1024L).toInt().coerceAtLeast(16 * 1024)
+        // RAM-aware sizing: ~10% of heap, capped conservatively on low-RAM & Android 8-9 devices (8–20 MiB)
+        // and <= 64 MiB on standard devices to comply with Android 17 strict runtime memory budgets.
+        val runtimeMaxBytes = Runtime.getRuntime().maxMemory().coerceAtLeast(32L * 1024L * 1024L)
+        val classBytes = if (cachedMemoryClassMb > 0) cachedMemoryClassMb.toLong() * 1024L * 1024L else runtimeMaxBytes
+        val effectiveHeapBytes = minOf(runtimeMaxBytes, classBytes)
+        val maxBytes = if (isLowRamDevice()) {
+            (effectiveHeapBytes / 12L).coerceIn(8L * 1024L * 1024L, 20L * 1024L * 1024L)
+        } else {
+            (effectiveHeapBytes / 10L).coerceIn(12L * 1024L * 1024L, 64L * 1024L * 1024L)
+        }
+        val maxKb = (maxBytes / 1024L).toInt().coerceAtLeast(8 * 1024)
         object : LruCache<String, ImageBitmap>(maxKb) {
             override fun sizeOf(key: String, value: ImageBitmap): Int {
                 val kb = runCatching {

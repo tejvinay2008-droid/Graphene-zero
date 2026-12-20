@@ -49,7 +49,6 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -124,7 +123,6 @@ fun EchoExpandingHeader(
     val s = LocalEchoStrings.current
     val navItems = listOf(
         EchoNavigationItem(s.navHome, Icons.Rounded.Home, EchoScreen.Home),
-        EchoNavigationItem(s.navSongs, Icons.Rounded.MusicNote, EchoScreen.Songs),
         EchoNavigationItem(s.navPlaylist, Icons.AutoMirrored.Rounded.QueueMusic, EchoScreen.Playlist),
         EchoNavigationItem(s.navArtist, Icons.Rounded.People, EchoScreen.Artists),
         EchoNavigationItem(s.navHistory, Icons.Rounded.History, EchoScreen.History),
@@ -136,11 +134,11 @@ fun EchoExpandingHeader(
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val collapsedBaseHeight = 76.dp.sdp
-        val expandedBaseHeight = 436.dp.sdp
+        val expandedBaseHeight = 380.dp.sdp
         val minExpandedHeight = 220.dp.sdp
         // Calculate responsive max allowed height: leave room for bottom mini-player and safe area
         val maxAllowedExpandedHeight = (screenHeight - navBarBottom - 88.dp.sdp).coerceAtLeast(minExpandedHeight)
-        // Natural ideal height to display all 6 items comfortably without clipping on 20:9 screens: ~436.sdp + statusBarTop
+        // Natural ideal height to display all 5 items comfortably without clipping on 20:9 screens: ~380.sdp + statusBarTop
         val targetExpandedHeight = (expandedBaseHeight + statusBarTop).coerceAtMost(maxAllowedExpandedHeight)
 
         val collapsedHeight = collapsedBaseHeight + statusBarTop

@@ -42,6 +42,7 @@ import com.echo.musicplayer.ui.components.AddToPlaylistSheet
 import com.echo.musicplayer.ui.components.EmptyLibraryState
 import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.echoHorizontalCutoutPadding
 import com.echo.musicplayer.ui.components.sdp
 import com.echo.musicplayer.ui.components.MoreOptionsMenu
@@ -132,9 +133,17 @@ fun HistoryScreen(
             val cardBorderColor = glassSurface.resolveBorderColor(EchoBorder.copy(alpha = 0.4f))
 
             val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
+            val windowInfo = LocalGrapheneWindowInfo.current
             LazyColumn(
                 state = historyListState,
                 modifier = Modifier
+                    .then(
+                        if (windowInfo.isTablet) {
+                            Modifier.widthIn(max = if (windowInfo.isExpanded) 860.dp else 720.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .fillMaxSize()
                     .padding(horizontal = adaptive.horizontalPadding),
                 contentPadding = PaddingValues(top = 8.dp.sdp, bottom = maxOf(84.dp.sdp, extraBottomBar) + navBottomPadding)

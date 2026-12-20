@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -108,6 +109,7 @@ fun PersistentNowPlayingBar(
 ) {
     val glassSurface = LocalAppGlassSurface.current
     val echoColors = LocalEchoColors.current
+    val windowInfo = LocalGrapheneWindowInfo.current
     val isLightDock = echoColors.isLight && glassSurface.appStyleMode == AppStyleMode.DEFAULT_THEME
     val primaryInk = if (isLightDock) Color(0xFF2D2328) else EchoOriginalTextPrimary
     val secondaryInk = if (isLightDock) Color(0xFF6B6468) else EchoOriginalTextSecondary
@@ -124,9 +126,7 @@ fun PersistentNowPlayingBar(
     // Gesture state: live primitive floats during active touch (zero coroutine churn/frame),
     // handed off smoothly to Animatable springs on release.
     val isDraggingActive = remember { mutableStateOf(false) }
-    val liveDragX = remember { mutableFloatStateOf(0f) }
     val liveDragY = remember { mutableFloatStateOf(0f) }
-    val dragOffsetX = remember { Animatable(0f) }
     val dragOffsetY = remember { Animatable(0f) }
     val dismissFadeAlpha = remember { Animatable(1f) }
     val dismissScale = remember { Animatable(1f) }
@@ -134,9 +134,7 @@ fun PersistentNowPlayingBar(
 
     LaunchedEffect(track.id) {
         isDraggingActive.value = false
-        liveDragX.floatValue = 0f
         liveDragY.floatValue = 0f
-        dragOffsetX.snapTo(0f)
         dragOffsetY.snapTo(0f)
         dismissFadeAlpha.snapTo(1f)
         dismissScale.snapTo(1f)
@@ -147,13 +145,11 @@ fun PersistentNowPlayingBar(
     val pullUpThresholdPx = with(density) { 32.dp.sdp.toPx() }
     val pullDownThresholdPx = with(density) { 42.dp.sdp.toPx() }
     val smallGuardPx = with(density) { 14.dp.sdp.toPx() }
-    val maxHorizTravelPx = with(density) { 108.dp.sdp.toPx() }
     val maxVertTravelPx = with(density) { 86.dp.sdp.toPx() }
     val dismissSlideTargetPx = with(density) { 96.dp.sdp.toPx() }
     val flingVelocityThresholdPx = with(density) { 650.dp.sdp.toPx() }
     val trackSlidePx = with(density) { 28.dp.sdp.toPx().toInt().coerceAtLeast(12) }
 
-    val swipeSettleSpring = remember { spring<Float>(dampingRatio = 0.72f, stiffness = 480f) }
     val pullUpSettleSpring = remember { spring<Float>(dampingRatio = 0.82f, stiffness = 520f) }
     val cancelSettleSpring = remember { spring<Float>(dampingRatio = 0.74f, stiffness = 500f) }
 
@@ -170,6 +166,7 @@ fun PersistentNowPlayingBar(
     EchoFrostedGlassDockSurface(
         shape = shape,
         modifier = modifier
+            .then(if (isFloatingAboveBottomNav && windowInfo.isTablet) Modifier.widthIn(max = 560.dp) else Modifier)
             .fillMaxWidth()
             .then(
                 if (isFloatingAboveBottomNav) {
@@ -183,17 +180,13 @@ fun PersistentNowPlayingBar(
                 }
             )
             .graphicsLayer {
-                val curX = if (isDraggingActive.value) liveDragX.floatValue else dragOffsetX.value
                 val curY = if (isDraggingActive.value) liveDragY.floatValue else dragOffsetY.value
-                val horizProgress = (abs(curX) / maxHorizTravelPx).coerceIn(0f, 1f)
                 val upProgress = ((-curY) / maxVertTravelPx).coerceIn(0f, 1f)
                 val downProgress = (curY / maxVertTravelPx).coerceIn(0f, 1f)
 
-                translationX = curX
                 translationY = curY
-                scaleX = (1f - horizProgress * 0.02f + upProgress * 0.03f - downProgress * 0.06f) * dismissScale.value
+                scaleX = (1f + upProgress * 0.03f - downProgress * 0.06f) * dismissScale.value
                 scaleY = (1f + upProgress * 0.03f - downProgress * 0.06f) * dismissScale.value
-                rotationZ = (curX / maxHorizTravelPx) * 1.8f
                 alpha = dismissFadeAlpha.value * (1f - downProgress * 0.55f)
             }
             .pointerInput(Unit) {
@@ -207,6 +200,7 @@ fun PersistentNowPlayingBar(
                     var totalDy = 0f
                     var lockAnchorDx = 0f
                     var lockAnchorDy = 0f
+                    var horizDragDx = 0f
                     var cancelled = false
                     var lastUpConsumedByChild = false
 
@@ -245,9 +239,9 @@ fun PersistentNowPlayingBar(
                                     settleJob?.cancel()
                                     lockAnchorDx = totalDx
                                     lockAnchorDy = totalDy
-                                    liveDragX.floatValue = 0f
+                                    horizDragDx = 0f
                                     liveDragY.floatValue = 0f
-                                    isDraggingActive.value = true
+                                    isDraggingActive.value = (lockedAxis == 2)
                                 }
                             }
                         }
@@ -255,7 +249,7 @@ fun PersistentNowPlayingBar(
                         if (lockedAxis != 0) {
                             change.consume()
                             if (lockedAxis == 1) {
-                                liveDragX.floatValue = rubberBand(totalDx - lockAnchorDx, maxHorizTravelPx)
+                                horizDragDx = totalDx - lockAnchorDx
                             } else {
                                 liveDragY.floatValue = rubberBand(totalDy - lockAnchorDy, maxVertTravelPx)
                             }
@@ -269,16 +263,13 @@ fun PersistentNowPlayingBar(
                         return@awaitEachGesture
                     }
 
-                    val releaseX = liveDragX.floatValue
                     val releaseY = liveDragY.floatValue
 
                     if (cancelled) {
                         settleJob = coroutineScope.launch {
-                            dragOffsetX.snapTo(releaseX)
                             dragOffsetY.snapTo(releaseY)
                             isDraggingActive.value = false
-                            launch { dragOffsetX.animateTo(0f, cancelSettleSpring) }
-                            launch { dragOffsetY.animateTo(0f, cancelSettleSpring) }
+                            dragOffsetY.animateTo(0f, cancelSettleSpring)
                         }
                         return@awaitEachGesture
                     }
@@ -286,33 +277,17 @@ fun PersistentNowPlayingBar(
                     val velocity = tracker.calculateVelocity()
                     if (lockedAxis == 1) {
                         val vx = velocity.x
+                        isDraggingActive.value = false
                         when {
-                            releaseX > swipeThresholdPx || (vx > flingVelocityThresholdPx && releaseX > smallGuardPx) -> {
+                            horizDragDx < -swipeThresholdPx || (vx < -flingVelocityThresholdPx && horizDragDx < -smallGuardPx) -> {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 lastSwipeDirection = 1
                                 onNextClickState.value()
-                                settleJob = coroutineScope.launch {
-                                    dragOffsetX.snapTo(releaseX)
-                                    isDraggingActive.value = false
-                                    dragOffsetX.animateTo(0f, swipeSettleSpring)
-                                }
                             }
-                            releaseX < -swipeThresholdPx || (vx < -flingVelocityThresholdPx && releaseX < -smallGuardPx) -> {
+                            horizDragDx > swipeThresholdPx || (vx > flingVelocityThresholdPx && horizDragDx > smallGuardPx) -> {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 lastSwipeDirection = -1
                                 onPreviousClickState.value()
-                                settleJob = coroutineScope.launch {
-                                    dragOffsetX.snapTo(releaseX)
-                                    isDraggingActive.value = false
-                                    dragOffsetX.animateTo(0f, swipeSettleSpring)
-                                }
-                            }
-                            else -> {
-                                settleJob = coroutineScope.launch {
-                                    dragOffsetX.snapTo(releaseX)
-                                    isDraggingActive.value = false
-                                    dragOffsetX.animateTo(0f, cancelSettleSpring)
-                                }
                             }
                         }
                     } else {
@@ -393,10 +368,6 @@ fun PersistentNowPlayingBar(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .graphicsLayer {
-                            val curX = if (isDraggingActive.value) liveDragX.floatValue else dragOffsetX.value
-                            translationX = curX * 0.28f
-                        }
                         .padding(end = 6.dp.sdp),
                     label = "miniPlayerTrackSwipeTransition"
                 ) { activeTrack ->

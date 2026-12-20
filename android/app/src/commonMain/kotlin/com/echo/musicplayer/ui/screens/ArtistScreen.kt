@@ -93,6 +93,7 @@ import com.echo.musicplayer.ui.components.EditArtistNameDialog
 import com.echo.musicplayer.ui.components.EmptyLibraryState
 import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.echoHorizontalCutoutPadding
 import com.echo.musicplayer.ui.components.sdp
 import com.echo.musicplayer.ui.components.ssp
@@ -521,11 +522,16 @@ fun ArtistScreen(
                         uris = artistPhotoUris,
                         headerItemsCount = 0
                     )
-                    // Screen 10: 2-Column Proportional Grid of Followed Online Artists
+                    // Screen 10: Adaptive Tablet / 2-Column Mobile Grid of Followed Online Artists
                     val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
+                    val artistWindowInfo = LocalGrapheneWindowInfo.current
                     LazyVerticalGrid(
                         state = artistGridState,
-                        columns = GridCells.Fixed(adaptive.gridColumns),
+                        columns = if (artistWindowInfo.isTablet) {
+                            GridCells.Adaptive(minSize = 170.dp.sdp)
+                        } else {
+                            GridCells.Fixed(2)
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = adaptive.horizontalPadding),
@@ -811,9 +817,12 @@ private fun ArtistDetailView(
                         )
                     }
 
+                    val detailWindowInfo = LocalGrapheneWindowInfo.current
+                    val maxArtistPortrait = (detailWindowInfo.windowHeightDp * 0.36f).coerceIn(190.dp, 340.dp)
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
+                            .widthIn(max = maxArtistPortrait)
                             .fillMaxWidth(0.76f)
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(26.dp.sdp))

@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -30,6 +31,8 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:resizeableActivity="true"
+            android:screenOrientation="fullUser"
             android:theme="@style/Theme.Echo"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -68,6 +71,33 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!-- Home Screen Widgets (3x2 & 4x2, resizable & transparent frosted glass) -->
+        <receiver
+            android:name="com.echo.musicplayer.widget.GrapheneWidget3x2Provider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Graphene Zero (3×2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/graphene_widget_3x2_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.echo.musicplayer.widget.GrapheneWidget4x2Provider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Graphene Zero (4×2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/graphene_widget_4x2_info" />
+        </receiver>
     </application>
 
 </manifest>

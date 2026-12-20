@@ -13,7 +13,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -30,10 +33,38 @@ actual fun EchoPlayerVideoSurface(
     videoInPlayer: Boolean
 ) {
     val exoPlayer by GraphenePlaybackService.activeExoPlayer.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val playerViewHolder = remember { arrayOfNulls<PlayerView>(1) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycleOwner, videoInPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            val pv = playerViewHolder[0] ?: return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    runCatching {
+                        val tv = pv.videoSurfaceView as? TextureView
+                        ActiveVideoTextureSampler.detach(tv)
+                        pv.onPause()
+                    }
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (videoInPlayer) {
+                        runCatching {
+                            val tv = pv.videoSurfaceView as? TextureView
+                            if (tv != null) {
+                                ActiveVideoTextureSampler.attach(tv)
+                                pv.player?.setVideoTextureView(tv)
+                            }
+                            pv.onResume()
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching {
                 val pv = playerViewHolder[0]
                 val boundPlayer = pv?.player

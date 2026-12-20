@@ -233,43 +233,58 @@ fun GrapheneBottomNavBarWithSearch(
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val barHeight = 52.dp.sdp
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp.sdp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+    val windowInfo = LocalGrapheneWindowInfo.current
+    val isNarrowPhone = windowInfo.isNarrowPhone
+    val barHeight = if (isNarrowPhone) 48.dp.sdp else 52.dp.sdp
+    val outerHorizontalPad = if (isNarrowPhone) 8.dp.sdp else 14.dp.sdp
+    val searchGap = if (isNarrowPhone) 6.dp.sdp else 10.dp.sdp
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
     ) {
-        GrapheneBottomNavBar(
-            currentScreen = currentScreen,
-            onNavigate = onNavigate,
-            modifier = if (searchIconPosition == SearchIconPosition.BOTTOM) {
-                Modifier
-                    .weight(1f)
-                    .height(barHeight)
-            } else {
-                Modifier
-                    .widthIn(max = 368.dp.sdp)
-                    .fillMaxWidth()
-                    .height(barHeight)
-            }
-        )
-
-        AnimatedVisibility(
-            visible = searchIconPosition == SearchIconPosition.BOTTOM,
-            enter = fadeIn(tween(160)) + scaleIn(
-                initialScale = 0.84f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 560f)
-            ),
-            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.84f, animationSpec = tween(120))
-        ) {
-            Row {
-                Box(modifier = Modifier.width(10.dp.sdp))
-                BottomFrostedSearchButton(
-                    size = barHeight,
-                    onClick = onSearchClick
+        Row(
+            modifier = Modifier
+                .then(
+                    if (windowInfo.isTablet) {
+                        Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
                 )
+                .padding(horizontal = outerHorizontalPad),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GrapheneBottomNavBar(
+                currentScreen = currentScreen,
+                onNavigate = onNavigate,
+                modifier = if (searchIconPosition == SearchIconPosition.BOTTOM) {
+                    Modifier
+                        .weight(1f)
+                        .height(barHeight)
+                } else {
+                    Modifier
+                        .widthIn(max = 368.dp.sdp)
+                        .fillMaxWidth()
+                        .height(barHeight)
+                }
+            )
+
+            AnimatedVisibility(
+                visible = searchIconPosition == SearchIconPosition.BOTTOM,
+                enter = fadeIn(tween(160)) + scaleIn(
+                    initialScale = 0.84f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 560f)
+                ),
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.84f, animationSpec = tween(120))
+            ) {
+                Row {
+                    Box(modifier = Modifier.width(searchGap))
+                    BottomFrostedSearchButton(
+                        size = barHeight,
+                        onClick = onSearchClick
+                    )
+                }
             }
         }
     }
@@ -287,6 +302,8 @@ fun GrapheneBottomNavBar(
 ) {
     val glassSurface = LocalAppGlassSurface.current
     val echoColors = LocalEchoColors.current
+    val windowInfo = LocalGrapheneWindowInfo.current
+    val isNarrowPhone = windowInfo.isNarrowPhone
     val isLightDock = echoColors.isLight && glassSurface.appStyleMode == AppStyleMode.DEFAULT_THEME
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -304,7 +321,9 @@ fun GrapheneBottomNavBar(
 
     val slotWidthPxState = remember { mutableFloatStateOf(0f) }
     val slotWidthDp = with(density) { slotWidthPxState.floatValue.toDp() }
-    val horizontalInsetDp = 4.dp.sdp
+    val horizontalInsetDp = if (isNarrowPhone) 2.5.dp.sdp else 4.dp.sdp
+    val tabIconSize = if (isNarrowPhone) 16.5.dp.sdp else 18.dp.sdp
+    val tabLabelFontSize = if (isNarrowPhone) 8.2.sp.ssp else 9.sp.ssp
     val horizontalInsetPx = with(density) { horizontalInsetDp.toPx() }
 
     val barExpandProgress = remember { Animatable(0f) }
@@ -314,8 +333,8 @@ fun GrapheneBottomNavBar(
 
     val downExpandSpec = remember { spring<Float>(dampingRatio = 0.65f, stiffness = 560f) }
     val barSettleSpec = remember { spring<Float>(dampingRatio = 0.78f, stiffness = 460f) }
-    val tapGlideSpec = remember { spring<Float>(dampingRatio = 0.76f, stiffness = 460f) }
-    val dragSnapSpec = remember { spring<Float>(dampingRatio = 0.78f, stiffness = 520f) }
+    val tapGlideSpec = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 620f) }
+    val dragSnapSpec = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 620f) }
 
     LaunchedEffect(settledIndex) {
         if (!isGestureActiveState.value) {
@@ -587,7 +606,7 @@ fun GrapheneBottomNavBar(
                                 scaleX = itemScale
                                 scaleY = itemScale
                             }
-                            .padding(horizontal = 2.dp.sdp),
+                            .padding(horizontal = if (isNarrowPhone) 1.dp.sdp else 2.dp.sdp),
                         contentAlignment = Alignment.Center
                     ) {
                         // Base inactive tint layer (#ADA5A9 in dark / #6B6468 in light)
@@ -614,14 +633,15 @@ fun GrapheneBottomNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = null,
                                 tint = inactiveTint,
-                                modifier = Modifier.size(18.dp.sdp)
+                                modifier = Modifier.size(tabIconSize)
                             )
                             Text(
                                 text = tab.label,
-                                fontSize = 9.sp.ssp,
+                                fontSize = tabLabelFontSize,
                                 fontWeight = FontWeight.Medium,
                                 color = inactiveTint,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Clip,
                                 lineHeight = 10.sp.ssp
                             )
@@ -651,14 +671,15 @@ fun GrapheneBottomNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = activeTint,
-                                modifier = Modifier.size(18.dp.sdp)
+                                modifier = Modifier.size(tabIconSize)
                             )
                             Text(
                                 text = tab.label,
-                                fontSize = 9.sp.ssp,
+                                fontSize = tabLabelFontSize,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                 color = activeTint,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Clip,
                                 lineHeight = 10.sp.ssp
                             )

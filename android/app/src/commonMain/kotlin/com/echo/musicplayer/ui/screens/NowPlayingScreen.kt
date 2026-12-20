@@ -110,6 +110,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,6 +148,7 @@ import com.echo.musicplayer.ui.components.ExplicitBadge
 import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
 import com.echo.musicplayer.ui.components.LocalGrapheneScale
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.ManualLyricsSheet
 import com.echo.musicplayer.ui.components.sdp
 import com.echo.musicplayer.ui.components.ssp
@@ -447,6 +449,9 @@ fun NowPlayingScreen(
             }
         }
 
+        val windowInfo = LocalGrapheneWindowInfo.current
+        val isCompactHeight = windowInfo.isCompactHeight && !windowInfo.isLandscape
+
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -456,7 +461,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(76.dp.sdp)
+                    .height(if (isCompactHeight) 66.dp.sdp else 76.dp.sdp)
                     .then(swipeModifier)
             )
 
@@ -546,14 +551,16 @@ fun NowPlayingScreen(
             val repeatInteraction = remember { MutableInteractionSource() }
 
             val dockInteraction = remember { MutableInteractionSource() }
-            val dockHeight = 72.dp.sdp
-            val dockRadius = 30.dp.sdp
+            val dockHeight = if (isCompactHeight) 58.dp.sdp else 72.dp.sdp
+            val dockRadius = if (isCompactHeight) 24.dp.sdp else 30.dp.sdp
+            val dockBtnSize = if (isCompactHeight) 42.dp.sdp else 48.dp.sdp
+            val dockIconSize = if (isCompactHeight) 28.dp.sdp else 34.dp.sdp
             Box(
                 modifier = Modifier
                     .windowInsetsPadding(
                         WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
                     )
-                    .widthIn(max = 580.dp.sdp)
+                    .widthIn(max = if (windowInfo.isTablet) 600.dp else 580.dp.sdp)
                     .fillMaxWidth(0.94f)
                     .height(dockHeight)
                     .graphicsLayer { scaleX = dockScaleX }
@@ -565,7 +572,7 @@ fun NowPlayingScreen(
                         indication = null,
                         onClick = {}
                     )
-                    .padding(horizontal = 28.dp.sdp),
+                    .padding(horizontal = if (isCompactHeight) 22.dp.sdp else 28.dp.sdp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -578,7 +585,7 @@ fun NowPlayingScreen(
                         onClick = { showAddToPlaylist = true },
                         interactionSource = addInteraction,
                         modifier = Modifier
-                            .size(48.dp.sdp)
+                            .size(dockBtnSize)
                             .echoPressScale(addInteraction, 0.88f)
                     ) {
                         EchoPlayerIcon(
@@ -586,7 +593,7 @@ fun NowPlayingScreen(
                             fallbackVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                             contentDescription = "Add to Playlist",
                             tint = Color(0xFFADA5A9),
-                            size = 34.dp.sdp
+                            size = dockIconSize
                         )
                     }
 
@@ -601,7 +608,7 @@ fun NowPlayingScreen(
                         },
                         interactionSource = lyricsInteraction,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(dockBtnSize)
                             .echoPressScale(lyricsInteraction, 0.88f)
                             .graphicsLayer {
                                 scaleX = lyricsIconScale
@@ -613,7 +620,7 @@ fun NowPlayingScreen(
                             fallbackVector = Icons.Rounded.Lyrics,
                             contentDescription = "Lyrics",
                             tint = lyricsTint,
-                            size = 34.dp
+                            size = dockIconSize
                         )
                     }
 
@@ -628,7 +635,7 @@ fun NowPlayingScreen(
                         },
                         interactionSource = queueInteraction,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(dockBtnSize)
                             .echoPressScale(queueInteraction, 0.88f)
                             .graphicsLayer {
                                 scaleX = queueIconScale
@@ -640,7 +647,7 @@ fun NowPlayingScreen(
                             fallbackVector = Icons.Rounded.SmartDisplay,
                             contentDescription = "Playback Queue",
                             tint = queueTint,
-                            size = 34.dp
+                            size = dockIconSize
                         )
                     }
 
@@ -649,7 +656,7 @@ fun NowPlayingScreen(
                         onClick = onCycleRepeatMode,
                         interactionSource = repeatInteraction,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(dockBtnSize)
                             .echoPressScale(repeatInteraction, 0.88f)
                             .graphicsLayer {
                                 scaleX = repeatIconScale
@@ -665,7 +672,7 @@ fun NowPlayingScreen(
                             },
                             contentDescription = "Repeat / Shuffle",
                             tint = repeatTint,
-                            size = 34.dp
+                            size = dockIconSize
                         )
                     }
                 }
@@ -678,8 +685,8 @@ fun NowPlayingScreen(
                             .union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Bottom)
                     )
-                    // Shift unified Main Control Panel + Mini Control Panel block up by 1 background grid square (44.dp)
-                    .height(56.dp)
+                    // Preserve 1 grid square offset on tall phones; tighten cleanly on compact 16:9 / 18:9 phones
+                    .height(if (isCompactHeight || (windowInfo.isLandscape && windowInfo.isTablet)) 12.dp.sdp else 56.dp)
             )
         }
 
@@ -1028,43 +1035,139 @@ private fun PlayerMorphStage(
             label = "playerMediaAspectRatio"
         )
         val uiScale = LocalGrapheneScale.current
+        val windowInfo = LocalGrapheneWindowInfo.current
+        val isCompactHeight = windowInfo.isCompactHeight && !windowInfo.isLandscape
+        val isSplitTabletLandscape = windowInfo.isLandscape && (windowInfo.isTablet || containerW >= 680.dp)
         fun scaled(dpVal: Float) = (dpVal * uiScale).dp
-        val coverHorizontalPadding = if (isVideoActive) scaled(18f) else scaled(40f)
-        val normalCardWidth = minOf(containerW * 0.90f, scaled(540f))
-        val normalCardX = (containerW - normalCardWidth) / 2f
-        val maxCardHByViewport = (containerH * 0.42f).coerceAtLeast(scaled(150f))
-        val normalCardHeight = (normalCardWidth / 1.72f).coerceIn(scaled(186f), minOf(scaled(246f), maxCardHByViewport))
-        val toggleTopY = scaled(6f)
-        val toggleHeight = scaled(34f)
-        val toggleCoverGap = scaled(10f)
-        val normalCoverY = toggleTopY + toggleHeight + toggleCoverGap
-        val titleGap = scaled(12f)
-        val titleBlockAllowance = scaled(68f)
-        val cardTopGap = scaled(12f)
-        val cardBottomGap = scaled(12f)
-        val availableMediaHeight = (
-            containerH - normalCoverY - titleGap - titleBlockAllowance - cardTopGap - normalCardHeight - cardBottomGap
-            ).coerceAtLeast(scaled(124f))
-        val maxCoverWidthByContainer = (containerW - coverHorizontalPadding * 2).coerceAtLeast(scaled(160f))
         val effectiveRatio = animatedAspectRatio.coerceIn(0.5625f, 2.39f)
-        val normalCoverWidth = if (isVideoActive) {
-            minOf(maxCoverWidthByContainer, availableMediaHeight * effectiveRatio).coerceAtLeast(scaled(120f))
-        } else {
-            minOf(maxCoverWidthByContainer, availableMediaHeight).coerceAtLeast(scaled(150f))
-        }
-        val normalCoverHeight = (normalCoverWidth / effectiveRatio).coerceAtMost(availableMediaHeight)
-        val normalCoverX = (containerW - normalCoverWidth) / 2f
-        val normalTitleY = normalCoverY + normalCoverHeight + titleGap
-        val normalCardY = (containerH - normalCardHeight - cardBottomGap)
-            .coerceAtLeast(normalTitleY + titleBlockAllowance + cardTopGap)
 
-        val compactOuterWidth = minOf(containerW * 0.94f, scaled(640f))
-        val compactLeftX = (containerW - compactOuterWidth) / 2f
-        val compactTopY = scaled(12f)
-        val compactCoverSize = (compactOuterWidth * 0.455f)
-            .coerceIn(scaled(140f), minOf(scaled(200f), (containerH * 0.30f).coerceAtLeast(scaled(140f))))
-        val expandedCardY = compactTopY + compactCoverSize + scaled(16f)
-        val expandedCardHeight = (containerH - expandedCardY - scaled(14f)).coerceAtLeast(scaled(180f))
+        val coverHorizontalPadding: Dp
+        val toggleTopY: Dp
+        val toggleHeight: Dp
+        val toggleAreaWidth: Dp
+        val normalCoverWidth: Dp
+        val normalCoverHeight: Dp
+        val normalCoverX: Dp
+        val normalCoverY: Dp
+        val normalTitleX: Dp
+        val normalTitleY: Dp
+        val normalTitleWidth: Dp
+        val normalCardWidth: Dp
+        val normalCardHeight: Dp
+        val normalCardX: Dp
+        val normalCardY: Dp
+        val availableMediaHeight: Dp
+        val compactOuterWidth: Dp
+        val compactLeftX: Dp
+        val compactTopY: Dp
+        val compactCoverSize: Dp
+        val targetCoverScale: Float
+        val compactCenteredTopY: Dp
+        val expandedCardX: Dp
+        val expandedCardWidth: Dp
+        val expandedCardY: Dp
+        val expandedCardHeight: Dp
+
+        if (isSplitTabletLandscape) {
+            val leftPaneWidth = containerW * 0.46f
+            val rightPaneX = leftPaneWidth + scaled(10f)
+            val rightPaneWidth = (containerW - rightPaneX - scaled(24f)).coerceAtLeast(scaled(240f))
+            coverHorizontalPadding = scaled(20f)
+            toggleHeight = scaled(32f)
+            val toggleCoverGap = scaled(10f)
+            val maxLeftAvailW = (leftPaneWidth - scaled(36f)).coerceAtLeast(scaled(180f))
+            val maxLeftAvailH = (containerH - toggleHeight - toggleCoverGap - scaled(24f))
+                .coerceAtLeast(scaled(160f))
+            availableMediaHeight = maxLeftAvailH
+            normalCoverWidth = if (isVideoActive) {
+                minOf(maxLeftAvailW, maxLeftAvailH * effectiveRatio).coerceAtLeast(scaled(160f))
+            } else {
+                minOf(maxLeftAvailW, maxLeftAvailH).coerceAtLeast(scaled(160f))
+            }
+            normalCoverHeight = (normalCoverWidth / effectiveRatio).coerceAtMost(maxLeftAvailH)
+            val totalLeftGroupH = toggleHeight + toggleCoverGap + normalCoverHeight
+            toggleTopY = ((containerH - totalLeftGroupH) / 2f).coerceAtLeast(scaled(6f))
+            toggleAreaWidth = leftPaneWidth
+            normalCoverX = scaled(16f) + ((leftPaneWidth - scaled(16f) - normalCoverWidth) / 2f)
+                .coerceAtLeast(0.dp)
+            normalCoverY = toggleTopY + toggleHeight + toggleCoverGap
+
+            val titleBlockAllowance = scaled(70f)
+            normalCardWidth = rightPaneWidth
+            normalCardHeight = (normalCardWidth / 1.72f)
+                .coerceIn(scaled(180f), minOf(scaled(252f), (containerH * 0.56f).coerceAtLeast(scaled(160f))))
+            val rightTotalH = titleBlockAllowance + scaled(14f) + normalCardHeight
+            normalTitleX = rightPaneX
+            normalTitleY = ((containerH - rightTotalH) / 2f).coerceAtLeast(scaled(12f))
+            normalTitleWidth = rightPaneWidth
+            normalCardX = rightPaneX
+            normalCardY = (normalTitleY + titleBlockAllowance + scaled(14f))
+                .coerceAtMost((containerH - normalCardHeight - scaled(10f)).coerceAtLeast(normalTitleY))
+
+            // Keep cover/video large on the left half while Queue/Lyrics occupy the right pane!
+            compactOuterWidth = rightPaneWidth
+            compactLeftX = normalCoverX
+            compactTopY = normalCoverY
+            compactCoverSize = normalCoverWidth
+            targetCoverScale = 1f
+            compactCenteredTopY = normalCoverY
+            expandedCardX = rightPaneX
+            expandedCardWidth = rightPaneWidth
+            expandedCardY = scaled(10f)
+            expandedCardHeight = (containerH - scaled(20f)).coerceAtLeast(scaled(200f))
+        } else {
+            coverHorizontalPadding = if (isVideoActive) scaled(18f) else scaled(40f)
+            val maxCardHByViewport = (containerH * if (isCompactHeight) 0.39f else 0.42f)
+                .coerceAtLeast(scaled(144f))
+            val minCardH = if (isCompactHeight) scaled(154f) else scaled(186f)
+            normalCardWidth = minOf(containerW * 0.90f, if (windowInfo.isTablet) 580.dp else scaled(540f))
+            normalCardX = (containerW - normalCardWidth) / 2f
+            normalCardHeight = (normalCardWidth / 1.72f)
+                .coerceIn(minCardH, minOf(scaled(246f), maxCardHByViewport))
+                .coerceAtMost(maxCardHByViewport)
+            toggleTopY = if (isCompactHeight) scaled(2f) else scaled(6f)
+            toggleHeight = if (isCompactHeight) scaled(30f) else scaled(34f)
+            toggleAreaWidth = containerW
+            val toggleCoverGap = if (isCompactHeight) scaled(6f) else scaled(10f)
+            normalCoverY = toggleTopY + toggleHeight + toggleCoverGap
+            val titleGap = if (isCompactHeight) scaled(8f) else scaled(12f)
+            val titleBlockAllowance = if (isCompactHeight) scaled(54f) else scaled(68f)
+            val cardTopGap = if (isCompactHeight) scaled(8f) else scaled(12f)
+            val cardBottomGap = if (isCompactHeight) scaled(8f) else scaled(12f)
+            val rawAvailableMediaH = (
+                containerH - normalCoverY - titleGap - titleBlockAllowance - cardTopGap - normalCardHeight - cardBottomGap
+                ).coerceAtLeast(scaled(108f))
+            val windowCapMediaH = windowInfo.windowHeightDp * if (isCompactHeight) 0.36f else 0.44f
+            availableMediaHeight = minOf(rawAvailableMediaH, windowCapMediaH).coerceAtLeast(scaled(108f))
+            val maxCoverWidthByContainer = (containerW - coverHorizontalPadding * 2).coerceAtLeast(scaled(140f))
+            normalCoverWidth = if (isVideoActive) {
+                minOf(maxCoverWidthByContainer, availableMediaHeight * effectiveRatio).coerceAtLeast(scaled(120f))
+            } else {
+                minOf(maxCoverWidthByContainer, availableMediaHeight).coerceAtLeast(scaled(120f))
+            }
+            normalCoverHeight = (normalCoverWidth / effectiveRatio).coerceAtMost(availableMediaHeight)
+            normalCoverX = (containerW - normalCoverWidth) / 2f
+            normalTitleX = 0.dp
+            normalTitleWidth = containerW
+            normalTitleY = normalCoverY + normalCoverHeight + titleGap
+            normalCardY = (containerH - normalCardHeight - cardBottomGap)
+                .coerceAtLeast(normalTitleY + titleBlockAllowance + cardTopGap)
+
+            compactOuterWidth = minOf(containerW * 0.94f, if (windowInfo.isTablet) 680.dp else scaled(640f))
+            compactLeftX = (containerW - compactOuterWidth) / 2f
+            compactTopY = scaled(12f)
+            compactCoverSize = (compactOuterWidth * 0.455f)
+                .coerceIn(scaled(128f), minOf(scaled(200f), (containerH * 0.30f).coerceAtLeast(scaled(128f))))
+            val normalCoverPxCalc = with(density) { normalCoverWidth.toPx().coerceAtLeast(1f) }
+            val compactCoverPxCalc = with(density) { compactCoverSize.toPx() }
+            targetCoverScale = (compactCoverPxCalc / normalCoverPxCalc).coerceIn(0.25f, 1f)
+            val compactScaledHeight = normalCoverHeight * targetCoverScale
+            compactCenteredTopY = compactTopY + ((compactCoverSize - compactScaledHeight) / 2f).coerceAtLeast(0.dp)
+            expandedCardX = compactLeftX
+            expandedCardWidth = compactOuterWidth
+            expandedCardY = compactTopY + compactCoverSize + scaled(14f)
+            expandedCardHeight = (containerH - expandedCardY - scaled(12f)).coerceAtLeast(scaled(180f))
+        }
 
         val isCompact = viewMode != NowPlayingViewMode.NORMAL
         val panelSpringFloat = EchoAnimSpecs.snappyFloatSpring
@@ -1082,11 +1185,6 @@ private fun PlayerMorphStage(
         }
 
         // Precompute pixel targets once per layout size so graphicsLayer lambda stays allocation-free
-        val normalCoverPx = with(density) { normalCoverWidth.toPx().coerceAtLeast(1f) }
-        val compactCoverPx = with(density) { compactCoverSize.toPx() }
-        val targetCoverScale = (compactCoverPx / normalCoverPx).coerceIn(0.25f, 1f)
-        val compactScaledHeight = normalCoverHeight * targetCoverScale
-        val compactCenteredTopY = compactTopY + ((compactCoverSize - compactScaledHeight) / 2f).coerceAtLeast(0.dp)
         val normalCoverXPx = with(density) { normalCoverX.toPx() }
         val compactLeftXPx = with(density) { compactLeftX.toPx() }
         val isSoftEdgeMedia = playerStyleMode == PlayerStyleMode.AMBIENT_LIGHT ||
@@ -1106,12 +1204,12 @@ private fun PlayerMorphStage(
 
         // 0. Centered AUDIO | VIDEO segmented pill toggle directly above the cover
         AnimatedVisibility(
-            visible = !isCompact,
+            visible = !isCompact || isSplitTabletLandscape,
             enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
             exit = fadeOut(tween(180, easing = FastOutSlowInEasing)),
             modifier = Modifier
                 .offset(x = 0.dp, y = toggleTopY)
-                .fillMaxWidth()
+                .width(toggleAreaWidth)
                 .height(toggleHeight)
         ) {
             Box(
@@ -1238,9 +1336,9 @@ private fun PlayerMorphStage(
             exit = fadeOut(tween(125, easing = FastOutSlowInEasing)) +
                    slideOutVertically(tween(135, easing = FastOutSlowInEasing)) { -it / 8 },
             modifier = Modifier
-                .offset(x = 0.dp, y = normalTitleY)
-                .fillMaxWidth()
-                .padding(horizontal = coverHorizontalPadding)
+                .offset(x = normalTitleX, y = normalTitleY)
+                .width(normalTitleWidth)
+                .then(if (isSplitTabletLandscape) Modifier else Modifier.padding(horizontal = coverHorizontalPadding))
         ) {
             EchoTrackSwapContent(
                 targetKey = track,
@@ -1254,7 +1352,7 @@ private fun PlayerMorphStage(
                     val artistColor = if (useLightPlayerInk) Color(0xFFADA5A9) else EchoTextPrimary
                     Text(
                         text = activeTrack.title,
-                        fontSize = 32.sp.ssp,
+                        fontSize = if (isCompactHeight) 24.sp.ssp else 32.sp.ssp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = getFontFamilyFor(activeTrack.title),
                         color = titleColor,
@@ -1263,7 +1361,7 @@ private fun PlayerMorphStage(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp.sdp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp.sdp else 4.dp.sdp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1278,7 +1376,7 @@ private fun PlayerMorphStage(
                         }
                         Text(
                             text = activeTrack.artist,
-                            fontSize = 19.5.sp.ssp,
+                            fontSize = if (isCompactHeight) 16.sp.ssp else 19.5.sp.ssp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = getFontFamilyFor(activeTrack.artist),
                             color = artistColor,
@@ -1290,9 +1388,9 @@ private fun PlayerMorphStage(
             }
         }
 
-        // 3. Compact Right-Hand Header Controls (pinned rock-steady during Queue <-> Lyrics switches)
+        // 3. Compact Right-Hand Header Controls (portrait / phone compact Queue/Lyrics mode)
         AnimatedVisibility(
-            visible = isCompact,
+            visible = isCompact && !isSplitTabletLandscape,
             enter = fadeIn(tween(170, easing = LinearOutSlowInEasing)) +
                     slideInHorizontally(panelSpringIntOffset) { it / 8 },
             exit = fadeOut(tween(125, easing = FastOutSlowInEasing)) +
@@ -1390,8 +1488,8 @@ private fun PlayerMorphStage(
                    ) +
                    slideOutVertically(tween(145, easing = FastOutSlowInEasing)) { it / 8 },
             modifier = Modifier
-                .offset(x = compactLeftX, y = expandedCardY)
-                .width(compactOuterWidth)
+                .offset(x = expandedCardX, y = expandedCardY)
+                .width(expandedCardWidth)
                 .height(expandedCardHeight)
         ) {
             val expandedShape = RoundedCornerShape(28.dp)
@@ -2135,10 +2233,16 @@ private fun NormalControlCardContent(
         label = "favStarScale"
     )
 
+    val windowInfo = LocalGrapheneWindowInfo.current
+    val isCompactHeight = windowInfo.isCompactHeight && !windowInfo.isLandscape
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp.sdp, vertical = 22.dp.sdp),
+            .padding(
+                horizontal = if (isCompactHeight) 20.dp.sdp else 24.dp.sdp,
+                vertical = if (isCompactHeight) 14.dp.sdp else 22.dp.sdp
+            ),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         // Top Row: Sleep moon-z, Equalizer, Favorite star, Circled 3-dots

@@ -3,7 +3,6 @@ package com.echo.musicplayer.ui.theme
 val EchoStringsZh: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "首页"
     override val navLibrary = "音乐库"
-    override val navSongs = "歌曲"
     override val navPlaylist = "播放列表"
     override val navArtist = "艺人"
     override val navHistory = "历史"
@@ -291,7 +290,6 @@ val EchoStringsZh: EchoStrings by lazy { object : EchoStrings {
 val EchoStringsRu: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "ГЛАВНАЯ"
     override val navLibrary = "МЕДИАТЕКА"
-    override val navSongs = "ТРЕКИ"
     override val navPlaylist = "ПЛЕЙЛИСТ"
     override val navArtist = "АРТИСТ"
     override val navHistory = "ИСТОРИЯ"
@@ -579,7 +577,6 @@ val EchoStringsRu: EchoStrings by lazy { object : EchoStrings {
 val EchoStringsKo: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "홈"
     override val navLibrary = "라이브러리"
-    override val navSongs = "곡"
     override val navPlaylist = "재생목록"
     override val navArtist = "아티스트"
     override val navHistory = "기록"
@@ -867,7 +864,6 @@ val EchoStringsKo: EchoStrings by lazy { object : EchoStrings {
 val EchoStringsAr: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "الرئيسية"
     override val navLibrary = "المكتبة"
-    override val navSongs = "الأغاني"
     override val navPlaylist = "قائمة التشغيل"
     override val navArtist = "الفنان"
     override val navHistory = "السجل"

@@ -1,6 +1,7 @@
 package com.echo.musicplayer.platform
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 
 actual fun Modifier.echoFrostBlur(
@@ -19,3 +20,8 @@ actual fun Modifier.echoClippedFrostBlur(
     alpha = frostedAlpha.coerceIn(0f, 1f)
     clip = true
 }
+
+actual suspend fun blurBitmapForBackdrop(
+    bitmap: ImageBitmap,
+    radiusPx: Float
+): ImageBitmap? = null

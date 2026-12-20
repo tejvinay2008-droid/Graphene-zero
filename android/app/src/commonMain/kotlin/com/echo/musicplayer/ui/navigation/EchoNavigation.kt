@@ -2,7 +2,6 @@ package com.echo.musicplayer.ui.navigation
 
 sealed class EchoScreen(val route: String, val title: String) {
     object Home : EchoScreen("home", "HOME")
-    object Songs : EchoScreen("songs", "SONGS")
     object Directory : EchoScreen("directory", "ALL")
     object Artists : EchoScreen("artists", "ARTIST")
     object History : EchoScreen("history", "HISTORY")

@@ -59,6 +59,7 @@ fun EchoHeroFadeGridScaffold(
     ) {
         val density = LocalDensity.current
         val containerWidth = maxWidth
+        val windowInfo = LocalGrapheneWindowInfo.current
         var resolvedRatio by remember(coverArtworkKey) {
             mutableStateOf(
                 if (coverArtworkKey.isNotBlank()) {
@@ -73,10 +74,12 @@ fun EchoHeroFadeGridScaffold(
         } else {
             0.85f
         }
+        val proportionalHeroCap = (windowInfo.windowHeightDp * if (windowInfo.isTablet) 0.40f else 0.38f)
+            .coerceIn(210.dp, if (windowInfo.isTablet) 400.dp else 360.dp)
         val heroHeightDp = if (coverArtworkKey.isNotBlank()) {
-            (containerWidth / effectiveRatio).coerceAtMost(460.dp.sdp)
+            minOf(containerWidth / effectiveRatio, proportionalHeroCap)
         } else {
-            340.dp.sdp.coerceAtMost(460.dp.sdp)
+            minOf(320.dp.sdp, proportionalHeroCap)
         }
         val heroHeightPx = with(density) { heroHeightDp.toPx() }
         val isHeroVisible by remember(listState) {

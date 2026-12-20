@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.echo.musicplayer.platform.AmbientSampledPalette
+import com.echo.musicplayer.platform.blurBitmapForBackdrop
 import com.echo.musicplayer.platform.echoFrostBlur
 import com.echo.musicplayer.platform.extractAmbientPaletteFromBitmap
 import com.echo.musicplayer.platform.rememberVideoAmbientSample
@@ -436,26 +438,40 @@ fun FrostBlurStageBackdrop(
     )
 
     val frostBaseColor = Color(0xFF19161B)
+    val safeBlurRadius = blurRadiusPx.coerceAtLeast(1f)
+    val preBlurredBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        backdropBitmap,
+        safeBlurRadius
+    ) {
+        value = if (backdropBitmap != null) {
+            blurBitmapForBackdrop(backdropBitmap, safeBlurRadius)
+        } else {
+            null
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(frostBaseColor)
     ) {
-        if (backdropBitmap != null) {
+        val displayBitmap = preBlurredBitmap ?: backdropBitmap
+        if (displayBitmap != null) {
+            val activeBlurRadius = if (preBlurredBitmap != null) {
+                (safeBlurRadius * 0.25f).coerceIn(1f, 24f)
+            } else {
+                safeBlurRadius.coerceIn(1f, 64f)
+            }
             Image(
-                bitmap = backdropBitmap,
+                bitmap = displayBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
                     .echoFrostBlur(
-                        blurRadiusPx = blurRadiusPx,
-                        frostedAlpha = if (amplifyAmbientDiffusion) 0.84f else 0.78f
+                        blurRadiusPx = activeBlurRadius,
+                        frostedAlpha = if (amplifyAmbientDiffusion) 0.88f else 0.82f
                     )
-                    .graphicsLayer {
-                        scaleX = if (amplifyAmbientDiffusion) 1.38f else 1.24f
-                        scaleY = if (amplifyAmbientDiffusion) 1.38f else 1.24f
-                    }
             )
         } else {
             Box(
@@ -464,8 +480,8 @@ fun FrostBlurStageBackdrop(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                animatedPrimary.copy(alpha = 0.56f),
-                                animatedSecondary.copy(alpha = 0.72f),
+                                animatedPrimary.copy(alpha = 0.65f),
+                                animatedSecondary.copy(alpha = 0.78f),
                                 frostBaseColor
                             )
                         )

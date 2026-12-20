@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +94,8 @@ fun EchoHomeSearchContent(
     repository: MusicRepository = MusicRepository.instance
 ) {
     val adaptive = LocalEchoAdaptiveMetrics.current
+    val windowInfo = LocalGrapheneWindowInfo.current
+    val searchGridColumns = if (windowInfo.isTablet && windowInfo.isLandscape) 2 else 1
     val searchState = searchController.uiState
     val trimmedQuery = searchController.query.trim()
     val activeFilter = searchController.selectedFilter
@@ -112,7 +115,9 @@ fun EchoHomeSearchContent(
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .then(if (windowInfo.isTablet) Modifier.widthIn(max = 980.dp) else Modifier)
+            .fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         EchoInPageSearchBar(
@@ -454,7 +459,8 @@ fun EchoHomeSearchContent(
                                     keyPrefix = "home_online_${activeFilter.name}",
                                     horizontalMargin = adaptive.horizontalPadding,
                                     actionState = onlineActionState,
-                                    forceVideoMode = (activeFilter == SearchFilterType.VIDEOS)
+                                    forceVideoMode = (activeFilter == SearchFilterType.VIDEOS),
+                                    columns = searchGridColumns
                                 )
                             }
                         }
@@ -584,7 +590,8 @@ fun EchoReusableHomeSearchOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .echoHorizontalCutoutPadding()
+                .echoHorizontalCutoutPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.statusBarsPadding().height(76.dp.sdp))
             EchoHomeSearchContent(

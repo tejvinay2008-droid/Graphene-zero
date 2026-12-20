@@ -18,4 +18,6 @@ expect object PlatformArtworkCache {
     fun getDiskCacheStats(): Pair<Int, Float>
 
     fun decodeSampledBitmap(bytes: ByteArray, maxDimensionPx: Int): ImageBitmap?
+    fun isLowRamDevice(): Boolean
+    fun trimMemoryToFraction(keepFraction: Float)
 }

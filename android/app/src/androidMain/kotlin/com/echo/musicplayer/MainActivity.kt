@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
     private var pendingPlayRunnable: Runnable? = null
     private val mainLooperHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val isRuntimeReadyState = mutableStateOf(false)
+    private val widgetOpenPlayerTick = androidx.compose.runtime.mutableIntStateOf(0)
+    private var memoryTrimCallback: android.content.ComponentCallbacks2? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -109,8 +111,19 @@ class MainActivity : ComponentActivity() {
         com.echo.musicplayer.platform.PlatformDataBackupHost.handleImportUri(uri)
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(com.echo.musicplayer.widget.GrapheneWidgetManager.EXTRA_OPEN_NOW_PLAYING, false)) {
+            widgetOpenPlayerTick.intValue++
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(com.echo.musicplayer.widget.GrapheneWidgetManager.EXTRA_OPEN_NOW_PLAYING, false) == true) {
+            widgetOpenPlayerTick.intValue++
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -138,6 +151,24 @@ class MainActivity : ComponentActivity() {
             openDocumentTreeLauncher = backupFolderPickerLauncher,
             openDocumentLauncher = backupImportFileLauncher
         )
+
+        // Register ComponentCallbacks2 to trim RAM image/widget caches under Android 8-17 memory pressure
+        com.echo.musicplayer.ui.image.PlatformArtworkCache.configureMemoryBudget(applicationContext)
+        val trimCb = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                com.echo.musicplayer.ui.image.PlatformArtworkCache.onSystemTrimMemory(level)
+                val evictWidgetArt = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+                com.echo.musicplayer.widget.GrapheneWidgetManager.trimMemory(evictAll = evictWidgetArt)
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {
+                com.echo.musicplayer.ui.image.PlatformArtworkCache.clearMemoryCache()
+                com.echo.musicplayer.widget.GrapheneWidgetManager.trimMemory(evictAll = true)
+            }
+        }
+        memoryTrimCallback = trimCb
+        registerComponentCallbacks(trimCb)
 
         // Commit Frame 0 immediately before any repository, Room, or playback service initialization
         setContent {
@@ -194,6 +225,7 @@ class MainActivity : ComponentActivity() {
                         EchoTheme {
                             EchoApp(
                                 showLaunchOverlay = false,
+                                externalOpenPlayerTick = widgetOpenPlayerTick.intValue,
                                 onRequestPermission = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                         !AndroidPermissionHelper.hasNotificationPermission(this@MainActivity)
@@ -599,6 +631,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        memoryTrimCallback?.let { runCatching { unregisterComponentCallbacks(it) } }
+        memoryTrimCallback = null
         pendingPlayRunnable?.let { mainLooperHandler.removeCallbacks(it) }
         pendingPlayRunnable = null
         runCatching {

@@ -79,6 +79,7 @@ object GrapheneContainer {
         if (appContext == null) {
             appContext = context.applicationContext
         }
+        com.echo.musicplayer.ui.image.PlatformArtworkCache.configureMemoryBudget(requireContext())
         GrapheneBuildConfig.isDeveloperBuild = com.echo.musicplayer.BuildConfig.ENABLE_PROVIDER_DIAGNOSTICS
     }
 
@@ -86,6 +87,7 @@ object GrapheneContainer {
     fun bindServices() {
         requireContext()
         GrapheneBuildConfig.isDeveloperBuild = com.echo.musicplayer.BuildConfig.ENABLE_PROVIDER_DIAGNOSTICS
+        com.echo.musicplayer.widget.GrapheneWidgetManager.startObserving(requireContext())
         GrapheneServices.onlineCatalogRepository = onlineCatalogRepository
         GrapheneServices.downloadManagerController = downloadController
         GrapheneServices.unifiedLibraryRepository = unifiedLibraryRepository

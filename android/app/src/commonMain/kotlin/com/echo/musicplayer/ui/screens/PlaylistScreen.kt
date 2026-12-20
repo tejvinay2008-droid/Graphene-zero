@@ -133,6 +133,7 @@ import com.echo.musicplayer.ui.components.EchoOnlineActionDialogs
 import com.echo.musicplayer.ui.components.EmptyLibraryState
 import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
+import com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo
 import com.echo.musicplayer.ui.components.echoHorizontalCutoutPadding
 import com.echo.musicplayer.ui.components.sdp
 import com.echo.musicplayer.ui.components.ssp
@@ -507,11 +508,16 @@ fun PlaylistScreen(
 
                     val isGridPreviewActive = isScreenActive && activePlaylist == null && !isSearchActive && !showCreateDialog
 
-                    // Screen 7: 2-Column Proportional Playlist Grid & Liked Songs Banner Card
+                    // Screen 7: Adaptive Tablet / 2-Column Mobile Playlist Grid & Liked Songs Banner Card
                     val extraBottomBar = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
+                    val gridWindowInfo = LocalGrapheneWindowInfo.current
                     LazyVerticalGrid(
                         state = playlistGridState,
-                        columns = GridCells.Fixed(adaptive.gridColumns),
+                        columns = if (gridWindowInfo.isTablet) {
+                            GridCells.Adaptive(minSize = 170.dp.sdp)
+                        } else {
+                            GridCells.Fixed(2)
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = adaptive.horizontalPadding),
@@ -522,7 +528,7 @@ fun PlaylistScreen(
                         // Featured 'Favorite' Horizontal Banner Card (Spans all columns)
                         item(
                             key = "pl_liked_card",
-                            span = { GridItemSpan(adaptive.gridColumns) },
+                            span = { GridItemSpan(maxLineSpan) },
                             contentType = "playlist_featured_card"
                         ) {
                             FeaturedLikedCard(

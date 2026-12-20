@@ -109,7 +109,9 @@ class TrackDownloadWorker(
         }
 
         val notifId = progressNotificationId(downloadId)
-        setForeground(buildForegroundInfo(notifId, entity.originalTitle, entity.progressPercent, "Preparing download"))
+        runCatching {
+            setForeground(buildForegroundInfo(notifId, entity.originalTitle, entity.progressPercent, "Preparing download"))
+        }
 
         val isVideoDownload = entity.mimeType.startsWith("video/", ignoreCase = true) ||
             entity.audioFormat == AudioFormat.MP4.name ||

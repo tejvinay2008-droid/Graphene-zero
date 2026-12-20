@@ -347,6 +347,8 @@ fun SearchScreen(
     }
 
     val adaptive = LocalEchoAdaptiveMetrics.current
+    val windowInfo = com.echo.musicplayer.ui.components.LocalGrapheneWindowInfo.current
+    val tabletWidthModifier = if (windowInfo.isTablet) Modifier.widthIn(max = 980.dp) else Modifier
     Box(
         modifier = modifier.fillMaxSize()
     ) {
@@ -366,6 +368,7 @@ fun SearchScreen(
             // 1. Top Search Header Bar
             Row(
                 modifier = Modifier
+                    .then(tabletWidthModifier)
                     .fillMaxWidth()
                     .padding(horizontal = adaptive.horizontalPadding, vertical = 8.dp.sdp),
                 verticalAlignment = Alignment.CenterVertically
@@ -505,7 +508,8 @@ fun SearchScreen(
                             }
                         }
                     },
-                    horizontalPadding = adaptive.horizontalPadding
+                    horizontalPadding = adaptive.horizontalPadding,
+                    modifier = Modifier.then(tabletWidthModifier)
                 )
 
                 Spacer(modifier = Modifier.height(10.dp.sdp))
@@ -672,7 +676,9 @@ fun SearchScreen(
                         }
                         LazyColumn(
                             state = onlineListState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .then(tabletWidthModifier)
+                                .fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 96.dp.sdp)
                         ) {
                             if (onlineSuggestions.isNotEmpty()) {
@@ -979,25 +985,7 @@ fun SearchScreen(
                             }
 
                             if (isTrackFilter && visibleTracks.isNotEmpty()) {
-                                item {
-                                    SearchSectionHeader(
-                                        title = if (selectedOnlineFilter == SearchFilterType.VIDEOS) {
-                                            "VIDEOS (${visibleTracks.size})"
-                                        } else {
-                                            "SONGS (${visibleTracks.size})"
-                                        },
-                                        modifier = Modifier.padding(horizontal = 14.dp.sdp)
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp.sdp))
-                                }
-                                // Same rounded #2D2328 songs container box style as SongsScreen
-                                echoRoundedContainerItems(
-                                    itemsList = visibleTracks,
-                                    keyPrefix = "search_online_songs_${selectedOnlineFilter.name}",
-                                    horizontalMargin = listHorizontalMargin,
-                                    itemKey = { index, song -> "online_${selectedOnlineFilter.name}_${index}_${song.id}" },
-                                    contentType = "online_song_row"
-                                ) { index, song ->
+                                val renderTrackItem: @Composable (TrackItem, Boolean) -> Unit = { song, showDiv ->
                                     val providerTrack = providerTrackById[song.id]
                                     val downloadId = providerTrack?.let {
                                         DownloadHelpers.buildDownloadId(it.provider, it.id)
@@ -1012,7 +1000,7 @@ fun SearchScreen(
                                         isPlaying = currentTrack.id == song.id,
                                         isResolvingStream = isCurrentResolving,
                                         downloadRecord = dlRecord,
-                                        showDivider = index < visibleTracks.lastIndex,
+                                        showDivider = showDiv,
                                         onClick = {
                                             dismissKeyboard()
                                             if (providerTrack != null) {
@@ -1110,6 +1098,56 @@ fun SearchScreen(
                                             }
                                         }
                                     )
+                                }
+                                item {
+                                    SearchSectionHeader(
+                                        title = if (selectedOnlineFilter == SearchFilterType.VIDEOS) {
+                                            "VIDEOS (${visibleTracks.size})"
+                                        } else {
+                                            "SONGS (${visibleTracks.size})"
+                                        },
+                                        modifier = Modifier.padding(horizontal = 14.dp.sdp)
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp.sdp))
+                                }
+                                if (windowInfo.isTablet && windowInfo.isLandscape) {
+                                    val chunkedTracks = visibleTracks.chunked(2)
+                                    itemsIndexed(
+                                        chunkedTracks,
+                                        key = { rowIdx, row -> "online_grid_${selectedOnlineFilter.name}_${rowIdx}_${row.firstOrNull()?.id.orEmpty()}" }
+                                    ) { _, rowTracks ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = listHorizontalMargin, vertical = 5.dp.sdp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp.sdp)
+                                        ) {
+                                            rowTracks.forEach { song ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(16.dp.sdp))
+                                                        .background(EchoSurface)
+                                                        .border(1.dp, EchoBorder.copy(alpha = 0.35f), RoundedCornerShape(16.dp.sdp))
+                                                ) {
+                                                    renderTrackItem(song, false)
+                                                }
+                                            }
+                                            repeat((2 - rowTracks.size).coerceAtLeast(0)) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    echoRoundedContainerItems(
+                                        itemsList = visibleTracks,
+                                        keyPrefix = "search_online_songs_${selectedOnlineFilter.name}",
+                                        horizontalMargin = listHorizontalMargin,
+                                        itemKey = { index, song -> "online_${selectedOnlineFilter.name}_${index}_${song.id}" },
+                                        contentType = "online_song_row"
+                                    ) { index, song ->
+                                        renderTrackItem(song, index < visibleTracks.lastIndex)
+                                    }
                                 }
                             }
 

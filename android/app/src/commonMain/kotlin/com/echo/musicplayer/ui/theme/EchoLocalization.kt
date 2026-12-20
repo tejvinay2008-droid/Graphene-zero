@@ -14,7 +14,6 @@ interface EchoStrings {
     // Navigation & Shell
     val navHome: String
     val navLibrary: String
-    val navSongs: String
     val navPlaylist: String
     val navArtist: String
     val navHistory: String
@@ -345,7 +344,6 @@ fun echoStringsFor(language: AppLanguage): EchoStrings {
 
 fun localizedScreenTitle(screen: EchoScreen, strings: EchoStrings): String = when (screen) {
     EchoScreen.Home -> strings.navHome
-    EchoScreen.Songs -> strings.navSongs
     EchoScreen.Playlist -> strings.navPlaylist
     EchoScreen.Artists -> strings.navArtist
     EchoScreen.History -> strings.navHistory
@@ -361,7 +359,6 @@ fun localizedScreenTitle(screen: EchoScreen, strings: EchoStrings): String = whe
 val EchoStringsEn: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "HOME"
     override val navLibrary = "LIBRARY"
-    override val navSongs = "SONGS"
     override val navPlaylist = "PLAYLIST"
     override val navArtist = "ARTIST"
     override val navHistory = "HISTORY"
@@ -649,7 +646,6 @@ val EchoStringsEn: EchoStrings by lazy { object : EchoStrings {
 val EchoStringsJa: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "ホーム"
     override val navLibrary = "ライブラリ"
-    override val navSongs = "曲"
     override val navPlaylist = "プレイリスト"
     override val navArtist = "アーティスト"
     override val navHistory = "履歴"
@@ -937,7 +933,6 @@ val EchoStringsJa: EchoStrings by lazy { object : EchoStrings {
 val EchoStringsHi: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "होम"
     override val navLibrary = "लाइब्रेरी"
-    override val navSongs = "गीत"
     override val navPlaylist = "प्लेलिस्ट"
     override val navArtist = "कलाकार"
     override val navHistory = "इतिहास"
@@ -1225,7 +1220,6 @@ val EchoStringsHi: EchoStrings by lazy { object : EchoStrings {
 val EchoStringsTa: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "முகப்பு"
     override val navLibrary = "நூலகம்"
-    override val navSongs = "பாடல்கள்"
     override val navPlaylist = "பிளேலிஸ்ட்"
     override val navArtist = "கலைஞர்"
     override val navHistory = "வரலாறு"
@@ -1513,7 +1507,6 @@ val EchoStringsTa: EchoStrings by lazy { object : EchoStrings {
 val EchoStringsTe: EchoStrings by lazy { object : EchoStrings {
     override val navHome = "హోమ్"
     override val navLibrary = "లైబ్రరీ"
-    override val navSongs = "పాటలు"
     override val navPlaylist = "ప్లేలిస్ట్"
     override val navArtist = "కళాకారుడు"
     override val navHistory = "చరిత్ర"

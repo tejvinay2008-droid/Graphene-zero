@@ -41,4 +41,18 @@ actual object PlatformArtworkCache {
     actual fun getDiskCacheStats(): Pair<Int, Float> = 0 to 0f
 
     actual fun decodeSampledBitmap(bytes: ByteArray, maxDimensionPx: Int): ImageBitmap? = null
+
+    actual fun isLowRamDevice(): Boolean = false
+
+    actual fun trimMemoryToFraction(keepFraction: Float) {
+        if (keepFraction <= 0f) {
+            memoryMap.clear()
+        } else {
+            val targetSize = (memoryMap.size * keepFraction.coerceIn(0f, 1f)).toInt()
+            while (memoryMap.size > targetSize) {
+                val oldestKey = memoryMap.keys.firstOrNull() ?: break
+                memoryMap.remove(oldestKey)
+            }
+        }
+    }
 }

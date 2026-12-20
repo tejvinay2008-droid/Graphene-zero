@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  */
 object ArtworkCache {
     const val DEFAULT_THUMBNAIL_SIZE_PX = 192
-    const val HERO_ARTWORK_SIZE_PX = 640
+    const val HERO_ARTWORK_SIZE_PX = 512
 
     private val aliasToCanonicalKey = createThreadSafeMap<String, String>()
     private val inFlightMutex = Mutex()

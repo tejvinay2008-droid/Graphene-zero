@@ -1,6 +1,7 @@
 package com.echo.musicplayer.platform
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 
 /**
  * Applies a hardware-accelerated frost/blur effect inside Modifier.graphicsLayer
@@ -26,3 +27,13 @@ expect fun Modifier.echoClippedFrostBlur(
     blurRadiusPx: Float,
     frostedAlpha: Float = 1f
 ): Modifier
+
+/**
+ * Pre-computes a downscaled Gaussian-style blurred [ImageBitmap] off the main thread so
+ * full-screen [FrostBlurStageBackdrop] renders smoothly across all tablets, wide aspect
+ * ratios, and Android API levels 26–37 without GPU RenderEffect bounds issues.
+ */
+expect suspend fun blurBitmapForBackdrop(
+    bitmap: ImageBitmap,
+    radiusPx: Float
+): ImageBitmap?
