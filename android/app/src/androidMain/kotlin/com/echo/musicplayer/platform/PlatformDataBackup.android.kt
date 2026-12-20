@@ -1,24 +1,223 @@
 package com.echo.musicplayer.platform
 
+import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.documentfile.provider.DocumentFile
+import com.echo.musicplayer.di.GrapheneServices
 import com.echo.musicplayer.music.backup.AutoBackupWorker
 import com.echo.musicplayer.music.backup.GrapheneDataBackupManager
 import com.echo.musicplayer.settings.AutoBackupInterval
 import com.echo.musicplayer.settings.EchoPreferencesManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 import java.text.DateFormat
 import java.util.Date
+
+/**
+ * Activity-scoped coordinator for SAF backup folder (`OpenDocumentTree`) and backup JSON import
+ * (`OpenDocument`) launchers so state persists cleanly across Pager disposal or Activity stops.
+ */
+object PlatformDataBackupHost {
+    private var activityRef: WeakReference<ComponentActivity>? = null
+    private var treeLauncher: ActivityResultLauncher<Uri?>? = null
+    private var importLauncher: ActivityResultLauncher<Array<String>>? = null
+    private var statusCallback: ((BackupActionResult) -> Unit)? = null
+    private val hostScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
+    private var pendingAutoSaveEnable: Boolean = false
+
+    @Volatile
+    private var pendingIntervalAfterPick: AutoBackupInterval? = null
+
+    @Volatile
+    private var pendingManualExport: Boolean = false
+
+    fun register(
+        activity: ComponentActivity,
+        openDocumentTreeLauncher: ActivityResultLauncher<Uri?>,
+        openDocumentLauncher: ActivityResultLauncher<Array<String>>
+    ) {
+        activityRef = WeakReference(activity)
+        treeLauncher = openDocumentTreeLauncher
+        importLauncher = openDocumentLauncher
+    }
+
+    fun unregister() {
+        activityRef = null
+        treeLauncher = null
+        importLauncher = null
+        statusCallback = null
+    }
+
+    fun setStatusCallback(callback: ((BackupActionResult) -> Unit)?) {
+        statusCallback = callback
+    }
+
+    private fun deliverResult(result: BackupActionResult) {
+        statusCallback?.invoke(result)
+    }
+
+    fun launchFolderPicker(
+        forAutoSaveEnable: Boolean = false,
+        intervalAfterPick: AutoBackupInterval? = null,
+        forManualExport: Boolean = false,
+        fallbackContext: Context? = null
+    ) {
+        pendingAutoSaveEnable = forAutoSaveEnable
+        pendingIntervalAfterPick = intervalAfterPick
+        pendingManualExport = forManualExport
+        val launcher = treeLauncher
+        if (launcher == null) {
+            pendingAutoSaveEnable = false
+            pendingIntervalAfterPick = null
+            pendingManualExport = false
+            deliverResult(BackupActionResult(false, "Backup folder picker is not ready yet."))
+            return
+        }
+        val prefs = EchoPreferencesManager.instance
+        val initial = prefs.backupFolderTreeUri.value
+            .takeIf { it.isNotBlank() && !forAutoSaveEnable }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        runCatching { launcher.launch(initial) }.onFailure { err ->
+            pendingAutoSaveEnable = false
+            pendingIntervalAfterPick = null
+            pendingManualExport = false
+            val msg = err.message ?: "Unable to open folder picker"
+            PlatformStorage.showToast(msg)
+            deliverResult(BackupActionResult(false, msg))
+        }
+    }
+
+    fun launchImportPicker() {
+        val launcher = importLauncher
+        if (launcher == null) {
+            deliverResult(BackupActionResult(false, "Import file picker is not ready yet."))
+            return
+        }
+        runCatching {
+            launcher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }.onFailure { err ->
+            val msg = err.message ?: "Unable to open file picker"
+            PlatformStorage.showToast(msg)
+            deliverResult(BackupActionResult(false, msg))
+        }
+    }
+
+    fun handleTreeUri(uri: Uri?) {
+        val appContext = activityRef?.get()?.applicationContext
+        val enableAuto = pendingAutoSaveEnable
+        val nextInterval = pendingIntervalAfterPick ?: EchoPreferencesManager.instance.autoBackupInterval.value
+        val doManualExport = pendingManualExport
+        pendingAutoSaveEnable = false
+        pendingIntervalAfterPick = null
+        pendingManualExport = false
+
+        if (uri == null || appContext == null) {
+            deliverResult(BackupActionResult(true, ""))
+            return
+        }
+
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching {
+            appContext.contentResolver.takePersistableUriPermission(uri, flags)
+        }
+
+        val hasPersistedGrant = appContext.contentResolver.persistedUriPermissions.any { perm ->
+            perm.uri == uri && perm.isWritePermission
+        }
+        val doc = runCatching { DocumentFile.fromTreeUri(appContext, uri) }.getOrNull()
+        val isWritableDir = doc != null && doc.exists() && doc.isDirectory && (doc.canWrite() || hasPersistedGrant)
+        if (!isWritableDir) {
+            runCatching { appContext.contentResolver.releasePersistableUriPermission(uri, flags) }
+            val msg = "Selected folder is read-only or unavailable. Please choose a writable folder."
+            PlatformStorage.showToast(msg)
+            deliverResult(BackupActionResult(success = false, message = msg))
+            return
+        }
+
+        val prefs = EchoPreferencesManager.instance
+        val prevUri = prefs.backupFolderTreeUri.value
+        val label = GrapheneDataBackupManager.formatTreeDisplayLabel(appContext, uri)
+        if (prevUri.isNotBlank() && prevUri != uri.toString()) {
+            GrapheneDataBackupManager.releaseFolderPermission(appContext, prevUri)
+        }
+        prefs.setBackupFolder(uri.toString(), label)
+
+        when {
+            enableAuto -> {
+                prefs.setAutoBackupInterval(nextInterval)
+                if (prefs.setAutoBackupEnabled(true)) {
+                    scheduleWorker(appContext, nextInterval)
+                    val msg = "Auto-Save enabled (${nextInterval.label}) in $label"
+                    PlatformStorage.showToast(msg)
+                    deliverResult(BackupActionResult(success = true, message = msg))
+                    hostScope.launch {
+                        val immediate = GrapheneServices.autoSaveBridge?.runAutoSaveNow()
+                            ?: GrapheneDataBackupManager.exportAutoSaveBackup(appContext)
+                        if (immediate.success) {
+                            deliverResult(
+                                BackupActionResult(
+                                    success = true,
+                                    message = "Auto-Save active (${nextInterval.label}) • Saved snapshot",
+                                    timestampMs = immediate.timestampMs
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    deliverResult(BackupActionResult(false, "Unable to enable Auto-Save for selected folder."))
+                }
+            }
+            doManualExport -> {
+                hostScope.launch {
+                    val res = GrapheneDataBackupManager.exportManualBackup(appContext)
+                    PlatformStorage.showToast(res.message)
+                    deliverResult(res)
+                }
+            }
+            else -> {
+                val msg = "Backup folder saved: $label"
+                PlatformStorage.showToast(msg)
+                deliverResult(BackupActionResult(success = true, message = msg))
+            }
+        }
+    }
+
+    fun handleImportUri(uri: Uri?) {
+        val appContext = activityRef?.get()?.applicationContext
+        if (uri == null || appContext == null) {
+            deliverResult(BackupActionResult(true, ""))
+            return
+        }
+        hostScope.launch {
+            val res = GrapheneDataBackupManager.importBackupFromUri(appContext, uri)
+            PlatformStorage.showToast(res.message)
+            deliverResult(res)
+        }
+    }
+
+    private fun scheduleWorker(context: Context, interval: AutoBackupInterval) {
+        val bridge = GrapheneServices.autoSaveBridge
+        if (bridge != null) {
+            bridge.scheduleAutoSave(interval)
+        } else {
+            AutoBackupWorker.schedule(context, interval)
+        }
+    }
+}
 
 @Composable
 actual fun rememberBackupUiBridge(
@@ -27,206 +226,145 @@ actual fun rememberBackupUiBridge(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val prefs = remember { EchoPreferencesManager.instance }
-    val latestCallback by rememberUpdatedState(onStatusResult)
+    val latestCallback = rememberUpdatedState(onStatusResult)
 
-    var pendingAutoSaveEnable by remember { mutableStateOf(false) }
-    var pendingIntervalAfterPick by remember { mutableStateOf<AutoBackupInterval?>(null) }
-    var pendingManualExport by remember { mutableStateOf(false) }
-
-    val treeLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri == null) {
-            val wasCancelledExport = pendingManualExport
-            pendingAutoSaveEnable = false
-            pendingIntervalAfterPick = null
-            pendingManualExport = false
-            if (wasCancelledExport) {
-                latestCallback(BackupActionResult(true, ""))
-            }
-            return@rememberLauncherForActivityResult
+    DisposableEffect(Unit) {
+        PlatformDataBackupHost.setStatusCallback { result ->
+            latestCallback.value(result)
         }
-
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, flags)
-        }
-
-        val doc = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
-        if (doc == null || !doc.exists() || !doc.isDirectory || !doc.canWrite()) {
-            runCatching { context.contentResolver.releasePersistableUriPermission(uri, flags) }
-            pendingAutoSaveEnable = false
-            pendingIntervalAfterPick = null
-            pendingManualExport = false
-            latestCallback(
-                BackupActionResult(
-                    success = false,
-                    message = "Selected folder is read-only or unavailable. Please choose a writable folder."
-                )
-            )
-            return@rememberLauncherForActivityResult
-        }
-
-        val prevUri = prefs.backupFolderTreeUri.value
-        val label = GrapheneDataBackupManager.formatTreeDisplayLabel(context, uri)
-        if (prevUri.isNotBlank() && prevUri != uri.toString()) {
-            GrapheneDataBackupManager.releaseFolderPermission(context, prevUri)
-        }
-        prefs.setBackupFolder(uri.toString(), label)
-
-        val enableAuto = pendingAutoSaveEnable
-        val nextInterval = pendingIntervalAfterPick ?: prefs.autoBackupInterval.value
-        val doManualExport = pendingManualExport
-        pendingAutoSaveEnable = false
-        pendingIntervalAfterPick = null
-        pendingManualExport = false
-
-        if (enableAuto) {
-            prefs.setAutoBackupInterval(nextInterval)
-            if (prefs.setAutoBackupEnabled(true)) {
-                AutoBackupWorker.schedule(context, nextInterval)
-            }
-            latestCallback(
-                BackupActionResult(
-                    success = true,
-                    message = "Auto-Save enabled (${nextInterval.label}) in $label"
-                )
-            )
-        } else if (doManualExport) {
-            scope.launch {
-                val res = GrapheneDataBackupManager.exportManualBackup(context)
-                latestCallback(res)
-            }
-        } else {
-            latestCallback(
-                BackupActionResult(
-                    success = true,
-                    message = "Backup folder saved: $label"
-                )
-            )
+        onDispose {
+            PlatformDataBackupHost.setStatusCallback(null)
         }
     }
 
-    val openDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) {
-            latestCallback(BackupActionResult(true, ""))
-            return@rememberLauncherForActivityResult
-        }
-        scope.launch {
-            val res = GrapheneDataBackupManager.importBackupFromUri(context, uri)
-            latestCallback(res)
-        }
-    }
-
-    return remember(treeLauncher, openDocLauncher, context) {
+    return remember(context) {
         object : BackupUiBridge {
-            override fun pickBackupFolder() {
-                pendingAutoSaveEnable = false
-                pendingIntervalAfterPick = null
-                pendingManualExport = false
-                val initial = prefs.backupFolderTreeUri.value
-                    .takeIf { it.isNotBlank() }
-                    ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
-                runCatching { treeLauncher.launch(initial) }.onFailure { err ->
-                    latestCallback(BackupActionResult(false, err.message ?: "Unable to open folder picker"))
+            private fun hasValidFolder(): Boolean =
+                GrapheneServices.autoSaveBridge?.hasValidBackupFolder()
+                    ?: GrapheneDataBackupManager.hasValidWritableBackupFolder(context)
+
+            private fun scheduleAutoSave(interval: AutoBackupInterval) {
+                val bridge = GrapheneServices.autoSaveBridge
+                if (bridge != null) {
+                    bridge.scheduleAutoSave(interval)
+                } else {
+                    AutoBackupWorker.schedule(context, interval)
                 }
             }
 
+            private fun cancelAutoSave() {
+                val bridge = GrapheneServices.autoSaveBridge
+                if (bridge != null) {
+                    bridge.cancelAutoSave()
+                } else {
+                    AutoBackupWorker.cancel(context)
+                }
+            }
+
+            override fun pickBackupFolder() {
+                PlatformDataBackupHost.launchFolderPicker(
+                    forAutoSaveEnable = false,
+                    forManualExport = false,
+                    fallbackContext = context
+                )
+            }
+
             override fun exportManualBackup() {
-                if (!GrapheneDataBackupManager.hasValidWritableBackupFolder(context)) {
-                    pendingManualExport = true
-                    pendingAutoSaveEnable = false
-                    pendingIntervalAfterPick = null
-                    latestCallback(
+                if (!hasValidFolder()) {
+                    latestCallback.value(
                         BackupActionResult(
                             success = true,
                             message = "Choose a backup folder to export graphene_zero_backup.json"
                         )
                     )
-                    runCatching { treeLauncher.launch(null) }.onFailure { err ->
-                        pendingManualExport = false
-                        latestCallback(BackupActionResult(false, err.message ?: "Unable to open folder picker"))
-                    }
+                    PlatformDataBackupHost.launchFolderPicker(
+                        forAutoSaveEnable = false,
+                        forManualExport = true,
+                        fallbackContext = context
+                    )
                     return
                 }
                 scope.launch {
                     val res = GrapheneDataBackupManager.exportManualBackup(context)
-                    latestCallback(res)
+                    PlatformStorage.showToast(res.message)
+                    latestCallback.value(res)
                 }
             }
 
             override fun importManualBackup() {
-                runCatching {
-                    openDocLauncher.launch(
-                        arrayOf("application/json", "text/plain", "application/octet-stream")
-                    )
-                }.onFailure { err ->
-                    latestCallback(BackupActionResult(false, err.message ?: "Unable to open file picker"))
-                }
+                PlatformDataBackupHost.launchImportPicker()
             }
 
             override fun requestEnableAutoSave(interval: AutoBackupInterval?) {
                 val targetInterval = interval ?: prefs.autoBackupInterval.value
-                if (!GrapheneDataBackupManager.hasValidWritableBackupFolder(context)) {
-                    pendingAutoSaveEnable = true
-                    pendingIntervalAfterPick = targetInterval
-                    pendingManualExport = false
-                    latestCallback(
+                if (!hasValidFolder()) {
+                    latestCallback.value(
                         BackupActionResult(
                             success = true,
                             message = "Select a Drive or storage folder to enable Auto-Save"
                         )
                     )
-                    runCatching { treeLauncher.launch(null) }.onFailure { err ->
-                        pendingAutoSaveEnable = false
-                        pendingIntervalAfterPick = null
-                        latestCallback(BackupActionResult(false, err.message ?: "Unable to open folder picker"))
-                    }
+                    PlatformDataBackupHost.launchFolderPicker(
+                        forAutoSaveEnable = true,
+                        intervalAfterPick = targetInterval,
+                        forManualExport = false,
+                        fallbackContext = context
+                    )
                     return
                 }
                 prefs.setAutoBackupInterval(targetInterval)
                 if (prefs.setAutoBackupEnabled(true)) {
-                    AutoBackupWorker.schedule(context, targetInterval)
-                    latestCallback(
-                        BackupActionResult(
-                            success = true,
-                            message = "Auto-Save scheduled every ${targetInterval.label}"
-                        )
+                    scheduleAutoSave(targetInterval)
+                    val msg = "Auto-Save scheduled every ${targetInterval.label}"
+                    PlatformStorage.showToast(msg)
+                    latestCallback.value(BackupActionResult(success = true, message = msg))
+                    if (prefs.lastBackupTimestampMs.value == 0L) {
+                        scope.launch {
+                            val immediate = GrapheneServices.autoSaveBridge?.runAutoSaveNow()
+                                ?: GrapheneDataBackupManager.exportAutoSaveBackup(context)
+                            if (immediate.success) {
+                                latestCallback.value(
+                                    BackupActionResult(
+                                        success = true,
+                                        message = "Auto-Save active (${targetInterval.label}) • Saved snapshot",
+                                        timestampMs = immediate.timestampMs
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    latestCallback.value(
+                        BackupActionResult(false, "Choose a writable backup folder first.")
                     )
                 }
             }
 
             override fun disableAutoSave() {
                 prefs.setAutoBackupEnabled(false)
-                AutoBackupWorker.cancel(context)
-                latestCallback(BackupActionResult(true, "Scheduled Auto-Save turned off"))
+                cancelAutoSave()
+                val msg = "Scheduled Auto-Save turned off"
+                PlatformStorage.showToast(msg)
+                latestCallback.value(BackupActionResult(true, msg))
             }
 
             override fun selectAutoSaveInterval(interval: AutoBackupInterval) {
-                if (!GrapheneDataBackupManager.hasValidWritableBackupFolder(context)) {
+                if (!hasValidFolder()) {
                     requestEnableAutoSave(interval)
                     return
                 }
                 prefs.setAutoBackupInterval(interval)
                 if (prefs.autoBackupEnabled.value) {
-                    AutoBackupWorker.schedule(context, interval)
-                    latestCallback(
-                        BackupActionResult(
-                            success = true,
-                            message = "Auto-Save interval updated to ${interval.label}"
-                        )
-                    )
+                    scheduleAutoSave(interval)
+                    val msg = "Auto-Save interval updated to ${interval.label}"
+                    PlatformStorage.showToast(msg)
+                    latestCallback.value(BackupActionResult(success = true, message = msg))
                 } else {
                     if (prefs.setAutoBackupEnabled(true)) {
-                        AutoBackupWorker.schedule(context, interval)
-                        latestCallback(
-                            BackupActionResult(
-                                success = true,
-                                message = "Auto-Save enabled (${interval.label})"
-                            )
-                        )
+                        scheduleAutoSave(interval)
+                        val msg = "Auto-Save enabled (${interval.label})"
+                        PlatformStorage.showToast(msg)
+                        latestCallback.value(BackupActionResult(success = true, message = msg))
                     }
                 }
             }

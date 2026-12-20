@@ -1369,19 +1369,20 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Auto-Save Toggle (gated on valid SAF folder selection)
+                    // Auto-Save Toggle (whole row clickable; launches SAF folder picker if folder is unset/expired)
                     SettingsToggleRow(
                         label = "Auto-Save",
                         subtitle = if (backupFolderTreeUri.isNotBlank()) {
                             if (autoBackupEnabled) {
                                 "Scheduled every ${autoBackupInterval.label} to $backupFolderLabel"
                             } else {
-                                "Automatically export data on a recurring schedule"
+                                "Tap to turn ON scheduled Auto-Save ($backupFolderLabel)"
                             }
                         } else {
-                            "Choose a backup folder to enable scheduled Auto-Save"
+                            "Tap to choose a backup folder and enable Auto-Save"
                         },
                         checked = autoBackupEnabled,
+                        enabled = !isBackupBusy,
                         onCheckedChange = { enable ->
                             backupStatusFeedback = null
                             if (enable) {
@@ -2672,10 +2673,15 @@ private fun SettingsToggleRow(
     label: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2697,6 +2703,7 @@ private fun SettingsToggleRow(
 
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,

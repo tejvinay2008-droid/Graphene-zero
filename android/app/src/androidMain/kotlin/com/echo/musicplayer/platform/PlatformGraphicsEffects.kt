@@ -11,14 +11,18 @@ actual fun Modifier.echoFrostBlur(
     blurRadiusPx: Float,
     frostedAlpha: Float
 ): Modifier = this.graphicsLayer {
-    alpha = frostedAlpha.coerceIn(0f, 1f)
+    val safeAlpha = if (frostedAlpha.isFinite()) frostedAlpha.coerceIn(0f, 1f) else 1f
+    val safeRadius = if (blurRadiusPx.isFinite()) blurRadiusPx.coerceIn(0f, 150f) else 0f
+    alpha = safeAlpha
     clip = false
-    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0.5f) {
-        RenderEffect.createBlurEffect(
-            blurRadiusPx,
-            blurRadiusPx,
-            Shader.TileMode.CLAMP
-        ).asComposeRenderEffect()
+    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && safeRadius >= 1f) {
+        runCatching {
+            RenderEffect.createBlurEffect(
+                safeRadius,
+                safeRadius,
+                Shader.TileMode.CLAMP
+            ).asComposeRenderEffect()
+        }.getOrNull()
     } else {
         null
     }
@@ -30,14 +34,18 @@ actual fun Modifier.echoClippedFrostBlur(
     blurRadiusPx: Float,
     frostedAlpha: Float
 ): Modifier = this.graphicsLayer {
-    alpha = frostedAlpha.coerceIn(0f, 1f)
+    val safeAlpha = if (frostedAlpha.isFinite()) frostedAlpha.coerceIn(0f, 1f) else 1f
+    val safeRadius = if (blurRadiusPx.isFinite()) blurRadiusPx.coerceIn(0f, 150f) else 0f
+    alpha = safeAlpha
     clip = true
-    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0.5f) {
-        RenderEffect.createBlurEffect(
-            blurRadiusPx,
-            blurRadiusPx,
-            Shader.TileMode.MIRROR
-        ).asComposeRenderEffect()
+    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && safeRadius >= 1f) {
+        runCatching {
+            RenderEffect.createBlurEffect(
+                safeRadius,
+                safeRadius,
+                Shader.TileMode.MIRROR
+            ).asComposeRenderEffect()
+        }.getOrNull()
     } else {
         null
     }

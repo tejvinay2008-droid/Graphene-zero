@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -234,6 +235,7 @@ fun SearchScreen(
         onDismissKeyboard = dismissKeyboard
     )
     var hasRequestedInitialFocus by rememberSaveable { mutableStateOf(false) }
+    var isSearchFieldAttached by remember { mutableStateOf(false) }
     val submitSearch: (String) -> Unit = { raw ->
         val trimmedInput = raw.trim()
         dismissKeyboard()
@@ -248,13 +250,13 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (initialQuery.isBlank() && searchQuery.isEmpty() && !hasRequestedInitialFocus) {
+    LaunchedEffect(isSearchFieldAttached) {
+        if (isSearchFieldAttached && initialQuery.isBlank() && searchQuery.isEmpty() && !hasRequestedInitialFocus) {
             hasRequestedInitialFocus = true
             kotlinx.coroutines.yield()
             delay(60)
-            searchFocusRequester.requestFocus()
-            keyboardController?.show()
+            runCatching { searchFocusRequester.requestFocus() }
+            runCatching { keyboardController?.show() }
         }
     }
 
@@ -447,6 +449,7 @@ fun SearchScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(58.dp)
+                        .onGloballyPositioned { isSearchFieldAttached = true }
                         .focusRequester(searchFocusRequester)
                 )
 

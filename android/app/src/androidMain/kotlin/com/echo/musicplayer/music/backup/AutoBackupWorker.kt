@@ -34,15 +34,19 @@ class AutoBackupWorker(
             return@withContext Result.success()
         }
 
-        val outcome = runCatching {
-            GrapheneDataBackupManager.exportAutoSaveBackup(applicationContext)
-        }.getOrNull()
-
-        when {
-            outcome?.success == true -> Result.success()
-            runAttemptCount < 3 -> Result.retry()
-            else -> Result.failure()
+        val hasFolder = runCatching {
+            GrapheneDataBackupManager.hasValidWritableBackupFolder(applicationContext)
+        }.getOrDefault(false)
+        if (!hasFolder) {
+            return@withContext Result.success()
         }
+
+        runCatching {
+            GrapheneDataBackupManager.exportAutoSaveBackup(applicationContext)
+        }
+
+        // Return success cleanly so transient storage unavailability never triggers crash/failure loops
+        Result.success()
     }
 
     companion object {
@@ -57,6 +61,19 @@ class AutoBackupWorker(
             WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
+        }
+
+        fun ensureScheduled(context: Context, interval: AutoBackupInterval) {
+            val hours = interval.hours.coerceAtLeast(1L)
+            val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(hours, TimeUnit.HOURS)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15L, TimeUnit.MINUTES)
+                .build()
+
+            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
                 request
             )
         }

@@ -99,6 +99,30 @@ object GrapheneContainer {
         GrapheneServices.playlistImporter = playlistImportService
         GrapheneServices.providerDiagnosticsBridge = providerHealthMonitor
         GrapheneServices.appUpdateBridge = appUpdateManager
+        GrapheneServices.autoSaveBridge = object : AutoSaveBridge {
+            override fun scheduleAutoSave(interval: com.echo.musicplayer.settings.AutoBackupInterval) {
+                com.echo.musicplayer.music.backup.AutoBackupWorker.schedule(requireContext(), interval)
+            }
+
+            override fun cancelAutoSave() {
+                com.echo.musicplayer.music.backup.AutoBackupWorker.cancel(requireContext())
+            }
+
+            override fun hasValidBackupFolder(): Boolean =
+                com.echo.musicplayer.music.backup.GrapheneDataBackupManager.hasValidWritableBackupFolder(requireContext())
+
+            override suspend fun runAutoSaveNow(): com.echo.musicplayer.platform.BackupActionResult =
+                com.echo.musicplayer.music.backup.GrapheneDataBackupManager.exportAutoSaveBackup(requireContext())
+        }
+        val prefs = com.echo.musicplayer.settings.EchoPreferencesManager.instance
+        if (prefs.autoBackupEnabled.value &&
+            com.echo.musicplayer.music.backup.GrapheneDataBackupManager.hasValidWritableBackupFolder(requireContext())
+        ) {
+            com.echo.musicplayer.music.backup.AutoBackupWorker.ensureScheduled(
+                requireContext(),
+                prefs.autoBackupInterval.value
+            )
+        }
         registerHealthProbes()
         providerHealthMonitor.startMonitoring()
         GrapheneServices.tasteOnboardingBridge = object : TasteOnboardingBridge {

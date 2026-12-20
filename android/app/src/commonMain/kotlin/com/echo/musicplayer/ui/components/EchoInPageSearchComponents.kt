@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -100,6 +101,7 @@ fun EchoInPageSearchBar(
     modifier: Modifier = Modifier
 ) {
     val focusRequester = remember { FocusRequester() }
+    var isTextFieldAttached by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val dismissKeyboard: () -> Unit = {
@@ -107,9 +109,12 @@ fun EchoInPageSearchBar(
         keyboard?.hide()
     }
 
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.yield()
-        focusRequester.requestFocus()
+    LaunchedEffect(isTextFieldAttached) {
+        if (isTextFieldAttached) {
+            kotlinx.coroutines.yield()
+            runCatching { focusRequester.requestFocus() }
+            runCatching { keyboard?.show() }
+        }
     }
 
     Row(
@@ -188,6 +193,7 @@ fun EchoInPageSearchBar(
             modifier = Modifier
                 .weight(1f)
                 .height(52.dp)
+                .onGloballyPositioned { isTextFieldAttached = true }
                 .focusRequester(focusRequester)
         )
     }

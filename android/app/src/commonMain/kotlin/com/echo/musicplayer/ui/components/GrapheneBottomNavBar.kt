@@ -94,6 +94,14 @@ import kotlinx.coroutines.launch
 class EchoDockBackdropHolder(val layer: GraphicsLayer) {
     var rootOriginInRoot: Offset = Offset.Zero
     var hasValidFrame: Boolean = false
+    var isRecording: Boolean = false
+
+    fun canDraw(): Boolean =
+        !isRecording &&
+            hasValidFrame &&
+            !layer.isReleased &&
+            layer.size.width > 0 &&
+            layer.size.height > 0
 }
 
 val LocalEchoDockBackdrop = staticCompositionLocalOf<EchoDockBackdropHolder?> { null }
@@ -176,7 +184,7 @@ fun EchoFrostedGlassDockSurface(
                     .matchParentSize()
                     .echoClippedFrostBlur(blurRadiusPx = blurRadiusPx, frostedAlpha = 1f)
                     .drawBehind {
-                        if (backdropHolder.hasValidFrame) {
+                        if (backdropHolder.canDraw()) {
                             val dx = backdropHolder.rootOriginInRoot.x - pillOriginHolder.origin.x
                             val dy = backdropHolder.rootOriginInRoot.y - pillOriginHolder.origin.y
                             translate(left = dx, top = dy) {

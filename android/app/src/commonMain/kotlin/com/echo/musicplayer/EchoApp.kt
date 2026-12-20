@@ -616,11 +616,23 @@ fun EchoApp(
                             activeInlineSearchScreen == null &&
                             !shouldShowTasteOnboarding
                         ) {
-                            dockBackdropHolder.layer.record {
-                                this@drawWithContent.drawContent()
+                            dockBackdropHolder.isRecording = true
+                            try {
+                                dockBackdropHolder.layer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                dockBackdropHolder.hasValidFrame =
+                                    !dockBackdropHolder.layer.isReleased &&
+                                        dockBackdropHolder.layer.size.width > 0 &&
+                                        dockBackdropHolder.layer.size.height > 0
+                            } finally {
+                                dockBackdropHolder.isRecording = false
                             }
-                            dockBackdropHolder.hasValidFrame = true
-                            drawLayer(dockBackdropHolder.layer)
+                            if (dockBackdropHolder.canDraw()) {
+                                drawLayer(dockBackdropHolder.layer)
+                            } else {
+                                drawContent()
+                            }
                         } else {
                             drawContent()
                         }
@@ -664,7 +676,8 @@ fun EchoApp(
                     if (blurRadius >= 1.dp) base.blur(radius = blurRadius) else base
                 }
 
-            // Main Screen Content with Dynamic Blur
+            // Main Screen Content with Dynamic Blur (never expose dockBackdropHolder recursively inside recorded subtree)
+            CompositionLocalProvider(LocalEchoDockBackdrop provides null) {
             Box(modifier = contentModifier) {
                 val hidePagerBehindOverlay = !isPagerScreen || isSearchOpen
                 val pagerContainerAlpha by animateFloatAsState(
@@ -1032,6 +1045,7 @@ fun EchoApp(
                 }
             }
             }
+            }
 
             // Unified Frost Blur Home Search overlay across Playlist overview, Artist, History, Settings, Most Listened & Player
             AnimatedVisibility(
@@ -1063,14 +1077,6 @@ fun EchoApp(
                             null
                         } else {
                             EchoScreen.Songs
-                        }
-                    }
-                    EchoScreen.Home -> {
-                        isHomeSearchOpen = false
-                        activeInlineSearchScreen = if (activeInlineSearchScreen == EchoScreen.Home) {
-                            null
-                        } else {
-                            EchoScreen.Home
                         }
                     }
                     else -> {
@@ -1167,14 +1173,6 @@ fun EchoApp(
                                 null
                             } else {
                                 EchoScreen.Songs
-                            }
-                        }
-                        EchoScreen.Home -> {
-                            isHomeSearchOpen = false
-                            activeInlineSearchScreen = if (activeInlineSearchScreen == EchoScreen.Home) {
-                                null
-                            } else {
-                                EchoScreen.Home
                             }
                         }
                         else -> {

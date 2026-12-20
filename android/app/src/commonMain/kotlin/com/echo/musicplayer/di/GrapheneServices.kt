@@ -25,6 +25,8 @@ import com.echo.musicplayer.playback.EchoPlaybackManager
 import com.echo.musicplayer.player.GraphenePlaybackController
 import com.echo.musicplayer.player.PlaybackErrorState
 import com.echo.musicplayer.player.RepeatModeState
+import com.echo.musicplayer.platform.BackupActionResult
+import com.echo.musicplayer.settings.AutoBackupInterval
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,6 +102,9 @@ object GrapheneServices {
     @Volatile
     var appUpdateBridge: AppUpdateBridge? = null
 
+    @Volatile
+    var autoSaveBridge: AutoSaveBridge? = null
+
     private val _servicesReady = MutableStateFlow(false)
     val servicesReady: StateFlow<Boolean> = _servicesReady.asStateFlow()
 
@@ -127,6 +132,17 @@ interface TasteOnboardingBridge {
     suspend fun findSimilarArtists(artist: OnlineArtist, limit: Int = 3): List<OnlineArtist>
     suspend fun seedFromOnboarding(selectedArtists: List<OnlineArtist>, selectedLanguages: List<String>)
     suspend fun seedTrendingFallback()
+}
+
+/**
+ * KMP-clean Auto-Save WorkManager bridge implemented by [AutoBackupWorker] +
+ * [GrapheneDataBackupManager] in `androidMain` and bound via [GrapheneContainer].
+ */
+interface AutoSaveBridge {
+    fun scheduleAutoSave(interval: AutoBackupInterval)
+    fun cancelAutoSave()
+    fun hasValidBackupFolder(): Boolean
+    suspend fun runAutoSaveNow(): BackupActionResult
 }
 
 /**

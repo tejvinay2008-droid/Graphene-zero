@@ -503,6 +503,7 @@ fun EchoSearchFrostBlurBackdrop(
     }
     val touchSinkInteraction = remember { MutableInteractionSource() }
 
+    val canDrawRecordedBackdrop = supportsBlur && backdropHolder != null && backdropHolder.canDraw()
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
@@ -514,16 +515,18 @@ fun EchoSearchFrostBlurBackdrop(
                 onClick = {}
             )
     ) {
-        if (supportsBlur && backdropHolder != null && backdropHolder.hasValidFrame) {
+        if (canDrawRecordedBackdrop) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .echoClippedFrostBlur(blurRadiusPx = blurRadiusPx, frostedAlpha = 1f)
                     .drawBehind {
-                        val dx = backdropHolder.rootOriginInRoot.x - containerOriginHolder.origin.x
-                        val dy = backdropHolder.rootOriginInRoot.y - containerOriginHolder.origin.y
-                        translate(left = dx, top = dy) {
-                            drawLayer(backdropHolder.layer)
+                        if (backdropHolder != null && backdropHolder.canDraw()) {
+                            val dx = backdropHolder.rootOriginInRoot.x - containerOriginHolder.origin.x
+                            val dy = backdropHolder.rootOriginInRoot.y - containerOriginHolder.origin.y
+                            translate(left = dx, top = dy) {
+                                drawLayer(backdropHolder.layer)
+                            }
                         }
                     }
             )

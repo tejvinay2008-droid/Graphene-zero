@@ -301,15 +301,29 @@ Because we do not host any media files, we cannot process DMCA takedown requests
 
 ---
 
-## Contributing, License & Acknowledgements
+## Contributors
+
+- **Tej Vinay** ([@tejvinay2008-droid](https://github.com/tejvinay2008-droid)) — Creator & Lead Maintainer
+
+### AI Development Assistance
+- **Gemini** — Architecture design, debugging, and engineering guidance
+- **Antigravity** — Agentic code implementation and build automation
+
+## Acknowledgements
+
+- **[SimpMusic](https://github.com/maxrave-dev/SimpMusic)** — UI/UX and open-source repository presentation inspiration
+- **[InnerTune](https://github.com/z-huang/InnerTune)** — InnerTube architecture research inspiration
+- **Open-Source Libraries & Catalogs** — Kotlin Multiplatform, Compose Multiplatform, AndroidX Media3, Room, WorkManager, OkHttp, Retrofit, MusicBrainz, Cover Art Archive, LRCLIB, Audius, Internet Archive, and Jamendo
+
+*Graphene Zero is implemented independently from scratch under Apache-2.0 with zero shared GPL-3.0 source code.*
+
+---
+
+## Contributing & License
 
 * **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md). **Strict Clean-Room Rule:** Do not paste GPL-3.0 or external copyleft source code into pull requests.
 * **Security:** See [SECURITY.md](SECURITY.md) for responsible vulnerability reporting.
 * **License:** **Graphene Zero** is licensed under the **Apache License 2.0** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-
-### Acknowledgements
-* **SimpMusic** ([maxrave-dev/SimpMusic](https://github.com/maxrave-dev/SimpMusic)) — Thank you for inspiring key player UX concepts, search filter ergonomics, and open-source project documentation structure. Graphene Zero is implemented independently from scratch under Apache-2.0 with zero shared source code.
-* **Open-Source Ecosystem:** AndroidX Jetpack & Media3 teams, JetBrains Kotlin/Compose teams, Square (OkHttp/Retrofit), MusicBrainz, Cover Art Archive, LRCLIB, Audius, Internet Archive, and Google Noto Fonts (`SIL OFL 1.1`).
 
 ---
 

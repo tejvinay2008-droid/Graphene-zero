@@ -52,14 +52,19 @@ object GrapheneDataBackupManager {
     )
 
     fun hasValidWritableBackupFolder(context: Context): Boolean {
+        val appContext = context.applicationContext
         val uriStr = EchoPreferencesManager.instance.backupFolderTreeUri.value
             .ifBlank { PlatformStorage.getString(EchoPreferencesManager.KEY_BACKUP_TREE_URI, "") }
             .trim()
         if (uriStr.isEmpty()) return false
         return runCatching {
             val uri = Uri.parse(uriStr)
-            val doc = DocumentFile.fromTreeUri(context.applicationContext, uri)
-            doc != null && doc.exists() && doc.isDirectory && doc.canWrite()
+            val hasPersistedGrant = appContext.contentResolver.persistedUriPermissions.any { perm ->
+                perm.uri == uri && perm.isWritePermission && perm.isReadPermission
+            }
+            val doc = DocumentFile.fromTreeUri(appContext, uri)
+            val isDirWritable = doc != null && doc.exists() && doc.isDirectory && doc.canWrite()
+            hasPersistedGrant && isDirWritable
         }.getOrDefault(false)
     }
 

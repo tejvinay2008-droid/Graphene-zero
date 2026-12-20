@@ -609,7 +609,12 @@ class EchoPreferencesManager private constructor() {
     }
 
     fun setAutoBackupEnabled(enabled: Boolean): Boolean {
-        if (enabled && _backupFolderTreeUri.value.isBlank()) {
+        val currentFolder = _backupFolderTreeUri.value.ifBlank {
+            PlatformStorage.getString(KEY_BACKUP_TREE_URI, "").trim().also {
+                if (it.isNotEmpty()) _backupFolderTreeUri.value = it
+            }
+        }
+        if (enabled && currentFolder.isBlank()) {
             _autoBackupEnabled.value = false
             PlatformStorage.setString(KEY_AUTO_BACKUP_ENABLED, "false")
             return false

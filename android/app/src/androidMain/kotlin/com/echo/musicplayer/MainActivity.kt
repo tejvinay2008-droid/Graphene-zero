@@ -97,6 +97,18 @@ class MainActivity : ComponentActivity() {
         com.echo.musicplayer.platform.PlatformDownloadFolderPicker.handleTreeUri(uri)
     }
 
+    private val backupFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        com.echo.musicplayer.platform.PlatformDataBackupHost.handleTreeUri(uri)
+    }
+
+    private val backupImportFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        com.echo.musicplayer.platform.PlatformDataBackupHost.handleImportUri(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -120,6 +132,11 @@ class MainActivity : ComponentActivity() {
         com.echo.musicplayer.platform.PlatformDownloadFolderPicker.register(
             activity = this,
             openDocumentTreeLauncher = folderPickerLauncher
+        )
+        com.echo.musicplayer.platform.PlatformDataBackupHost.register(
+            activity = this,
+            openDocumentTreeLauncher = backupFolderPickerLauncher,
+            openDocumentLauncher = backupImportFileLauncher
         )
 
         // Commit Frame 0 immediately before any repository, Room, or playback service initialization
@@ -590,6 +607,7 @@ class MainActivity : ComponentActivity() {
         com.echo.musicplayer.platform.PlatformImagePicker.unregister()
         com.echo.musicplayer.platform.PlatformMediaStoreWriter.unregister()
         com.echo.musicplayer.platform.PlatformDownloadFolderPicker.unregister()
+        com.echo.musicplayer.platform.PlatformDataBackupHost.unregister()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onDestroy()
     }
