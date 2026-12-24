@@ -768,7 +768,7 @@ fun SearchScreen(
                                                     genre = onlineArtist.genre.ifBlank { "Online Artist" },
                                                     monthlyListeners = if (onlineArtist.trackCount > 0) "${onlineArtist.trackCount} tracks" else "Online",
                                                     followers = if (isFollowed) "Followed" else "Online",
-                                                    bio = onlineArtist.bio.ifBlank { "Online artist on Graphene Zero." },
+                                                    bio = onlineArtist.bio.ifBlank { "Online artist on Graphene-0." },
                                                     songCount = onlineArtist.trackCount,
                                                     photoUri = onlineArtist.artworkUrl
                                                 )
@@ -822,7 +822,7 @@ fun SearchScreen(
                                                         genre = onlineArtist.genre.ifBlank { "Online Artist" },
                                                         monthlyListeners = if (onlineArtist.trackCount > 0) "${onlineArtist.trackCount} tracks" else "Online",
                                                         followers = "Followed",
-                                                        bio = onlineArtist.bio.ifBlank { "Followed online artist on Graphene Zero." },
+                                                        bio = onlineArtist.bio.ifBlank { "Followed online artist on Graphene-0." },
                                                         songCount = onlineArtist.trackCount,
                                                         photoUri = onlineArtist.artworkUrl
                                                     )

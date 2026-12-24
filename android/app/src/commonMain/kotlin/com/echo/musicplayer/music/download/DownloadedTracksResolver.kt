@@ -85,7 +85,7 @@ fun resolveDownloadedTracks(
                 id = resolvedId,
                 title = rec.originalTitle,
                 artist = rec.artist.ifBlank { "Unknown Artist" },
-                album = rec.album.ifBlank { "Graphene Zero" },
+                album = rec.album.ifBlank { "Graphene-0" },
                 durationSeconds = (rec.durationMs / 1000L).toInt().coerceAtLeast(0),
                 audioFormat = rec.audioFormat.name,
                 filePath = resolvedPath,

@@ -208,7 +208,7 @@ object GrapheneDataBackupManager {
             }.getOrElse {
                 return@withContext BackupActionResult(
                     success = false,
-                    message = "Malformed or invalid Graphene Zero JSON backup file."
+                    message = "Malformed or invalid Graphene-0 JSON backup file."
                 )
             }
 

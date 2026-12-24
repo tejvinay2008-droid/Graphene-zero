@@ -33,7 +33,7 @@ class PublicRepoUpdateChecker(
         private const val CHECK_COOLDOWN_MS = 15L * 60L * 1000L
 
         val DEFAULT_REPOS = listOf(
-            TrackedRepo("tejvinay2008-droid/Graphene-zero", "Graphene Zero"),
+            TrackedRepo("tejvinay2008-droid/Graphene-zero", "Graphene-0"),
             TrackedRepo("AudiusProject/audius-protocol", "Audius API")
         )
     }

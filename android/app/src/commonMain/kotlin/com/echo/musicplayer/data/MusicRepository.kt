@@ -3681,7 +3681,7 @@ class MusicRepository(
             monthlyListeners = if (onlineArtist.trackCount > 0) "${onlineArtist.trackCount} tracks" else "Online",
             followers = "Followed",
             bio = onlineArtist.bio?.takeIf { it.isNotBlank() }
-                ?: "Followed online artist on Graphene Zero.",
+                ?: "Followed online artist on Graphene-0.",
             imageType = onlineArtist.provider.name.lowercase(),
             songCount = onlineArtist.trackCount.coerceAtLeast(0),
             photoUri = photo

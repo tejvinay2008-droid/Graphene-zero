@@ -10,7 +10,7 @@ data class RecapPosterPayload(
     val topAlbumTitle: String,
     val archetypeTitle: String,
     val collageArtPaths: List<String> = emptyList(),
-    val brandName: String = "Graphene Zero"
+    val brandName: String = "Graphene-0"
 )
 
 expect object PlatformRecapExport {

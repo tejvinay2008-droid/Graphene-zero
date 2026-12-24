@@ -143,7 +143,7 @@ android {
         create("zero") {
             dimension = "edition"
             applicationIdSuffix = ".zero"
-            resValue("string", "app_name", "Graphene Zero")
+            resValue("string", "app_name", "Graphene-0")
         }
         create("dev") {
             dimension = "audience"

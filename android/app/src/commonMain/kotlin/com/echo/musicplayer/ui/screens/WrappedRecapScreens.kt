@@ -987,7 +987,7 @@ internal fun WrappedStoryOverlay(
                         filledWhite = false,
                         onClick = {
                             scope.launch {
-                                val caption = "My ${summary.year} Graphene Zero Wrapped: " +
+                                val caption = "My ${summary.year} Graphene-0 Wrapped: " +
                                     "${summary.totalMinutes} min • ${summary.uniqueArtistsCount} artists" +
                                     (summary.topTracks.firstOrNull()?.let { " • Top song: ${it.track.title}" } ?: "")
                                 if (!PlatformRecapExport.sharePoster(posterPayload)) {
@@ -1027,7 +1027,7 @@ internal fun WrappedStoryOverlay(
                                 val shared = PlatformRecapExport.sharePoster(posterPayload)
                                 if (!shared) {
                                     PlatformRecapExport.shareSummaryText(
-                                        "My ${summary.year} Graphene Zero Wrapped • ${summary.totalMinutes} minutes"
+                                        "My ${summary.year} Graphene-0 Wrapped • ${summary.totalMinutes} minutes"
                                     )
                                 }
                             }
@@ -1146,7 +1146,7 @@ private fun WrappedIntroCollageSlide(summary: WrappedRecapSummary) {
             )
             Spacer(modifier = Modifier.height(6.dp.sdp))
             Text(
-                text = "You opened Graphene Zero on ${summary.activeDaysCount} of ${summary.daysInYear} days. ${summary.totalPlays} tracks went past.",
+                text = "You opened Graphene-0 on ${summary.activeDaysCount} of ${summary.daysInYear} days. ${summary.totalPlays} tracks went past.",
                 fontSize = 15.sp.ssp,
                 lineHeight = 21.sp.ssp,
                 fontWeight = FontWeight.Medium,
@@ -1979,7 +1979,7 @@ private fun WrappedSummaryPosterSlide(summary: WrappedRecapSummary) {
                             color = Color.White.copy(alpha = 0.88f)
                         )
                         Text(
-                            text = "Graphene Zero",
+                            text = "Graphene-0",
                             fontSize = 12.sp.ssp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White.copy(alpha = 0.88f)

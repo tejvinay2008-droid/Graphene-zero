@@ -77,7 +77,7 @@
             android:name="com.echo.musicplayer.widget.GrapheneWidget3x2Provider"
             android:enabled="true"
             android:exported="true"
-            android:label="Graphene Zero (3×2)">
+            android:label="Graphene-0 (3×2)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -90,7 +90,7 @@
             android:name="com.echo.musicplayer.widget.GrapheneWidget4x2Provider"
             android:enabled="true"
             android:exported="true"
-            android:label="Graphene Zero (4×2)">
+            android:label="Graphene-0 (4×2)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

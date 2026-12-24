@@ -98,7 +98,7 @@ actual object PlatformRecapExport {
             }
             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
             val summaryCaption = buildString {
-                append("My ${payload.year} Graphene Zero Wrapped: ")
+                append("My ${payload.year} Graphene-0 Wrapped: ")
                 append("${payload.totalMinutes} min • ${payload.artistCount} artists")
                 payload.topTrackTitles.firstOrNull()?.let { append(" • Top track: $it") }
             }

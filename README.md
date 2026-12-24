@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="android/app/src/zero/res/mipmap-xxxhdpi/ic_launcher_round.png" width="108" alt="Graphene Zero App Icon" />
+<img src="android/app/src/zero/res/mipmap-xxxhdpi/ic_launcher_round.png" width="108" alt="Graphene-0 App Icon" />
 
-# Graphene Zero
+# Graphene-0
 
 **An online-first, dual-mode Audio & Video music player built with Kotlin Multiplatform, Compose Multiplatform, and AndroidX Media3.**
 
@@ -22,7 +22,7 @@ Co-installable package ID: `com.echo.musicplayer.zero` • Clean-room architectu
 
 ## Overview & Key Differentiators
 
-**Graphene Zero** (`com.echo.musicplayer.zero`) is an online-first, clean-room Android music player built for instant audio and video streaming, scoped online catalog discovery, and playlist importing—paired with high-contrast dark aesthetics (`#4C4B4D` charcoal canvas, `#2D2328` elevated cards, `#ADA5A9` / `#FFFFFF` accents, `#EFEEED` light theme), smooth 90Hz/120Hz Compose navigation, and full local/SAF offline library ownership.
+**Graphene-0** (`com.echo.musicplayer.zero`) is an online-first, clean-room Android music player built for instant audio and video streaming, scoped online catalog discovery, and playlist importing—paired with high-contrast dark aesthetics (`#4C4B4D` charcoal canvas, `#2D2328` elevated cards, `#ADA5A9` / `#FFFFFF` accents, `#EFEEED` light theme), smooth 90Hz/120Hz Compose navigation, and full local/SAF offline library ownership.
 
 Key engineering highlights:
 * **Online-First Streaming & Discovery:** Live scoped search (`Songs`, `Videos`, `Playlist`, `Album`, `Artist`), YouTube Music & Spotify playlist import, multi-provider catalog fallback (`InnerTube` alongside `Audius`, `Internet Archive`, and optional `Jamendo`), and dynamic 5-song Home recommendations.
@@ -221,7 +221,7 @@ cd android
 ./gradlew :app:assembleZeroPublicDebug :app:assembleZeroDevDebug --console=plain
 ```
 
-Release build (`Graphene Zero` flavor, `.zero` suffix):
+Release build (`Graphene-0` flavor, `.zero` suffix):
 ```powershell
 cd android
 .\gradlew.bat :app:assembleZeroPublicRelease --console=plain
@@ -269,10 +269,10 @@ cd android
 
 ## FAQ
 
-**Can I install Graphene Zero alongside Graphene Music?**  
+**Can I install Graphene-0 alongside Graphene Music?**  
 Yes. The `zero` product flavor configures `applicationIdSuffix = ".zero"` (`com.echo.musicplayer.zero`) and `${applicationId}.fileprovider`, allowing side-by-side installation.
 
-**Does Graphene Zero use an LLM or paid AI APIs?**  
+**Does Graphene-0 use an LLM or paid AI APIs?**  
 No. The `ai/` package coordinates deterministic local filename heuristics alongside MusicBrainz, Cover Art Archive, iTunes, LRCLIB, Wikipedia, and AcoustID lookups.
 
 **Where are my downloads and backups stored?**  
@@ -283,19 +283,19 @@ Downloads commit to user-chosen Storage Access Framework (SAF) folders or `Media
 ## Legal Disclaimer & Terms of Use
 
 ### 1. 100% Free, Open-Source & Strictly Non-Commercial
-**Graphene Zero** is a fully open-source project (FOSS) created purely for educational purposes and personal use. We do not sell this application, nor do we monetize it in any way. There are no advertisements, no premium features, no subscriptions, and no hidden fees within the app. This project has absolutely no commercial value or financial intent.
+**Graphene-0** is a fully open-source project (FOSS) created purely for educational purposes and personal use. We do not sell this application, nor do we monetize it in any way. There are no advertisements, no premium features, no subscriptions, and no hidden fees within the app. This project has absolutely no commercial value or financial intent.
 
 ### 2. A Custom Client with Content Filtering
-**Graphene Zero** acts strictly as a specialized, third-party media client and browser. It parses publicly available website content and APIs (such as YouTube, YouTube Music, and open public catalogs), rendering them in a custom user interface. The ad-free experience it provides is fundamentally no different from using a standard web browser (like Chrome, Firefox, or Brave) equipped with a common ad-blocking extension.
+**Graphene-0** acts strictly as a specialized, third-party media client and browser. It parses publicly available website content and APIs (such as YouTube, YouTube Music, and open public catalogs), rendering them in a custom user interface. The ad-free experience it provides is fundamentally no different from using a standard web browser (like Chrome, Firefox, or Brave) equipped with a common ad-blocking extension.
 
 ### 3. Support Content Creators
-We deeply respect the hard work of artists, musicians, and content creators. We strongly encourage all users to subscribe to YouTube Premium or support artists directly through official platforms. Purchasing a Premium subscription is the best way to financially support the creators you listen to and ensure the continued growth of the platform. **Graphene Zero** is built as a proof-of-concept for developers and enthusiasts, not to harm creators' revenues.
+We deeply respect the hard work of artists, musicians, and content creators. We strongly encourage all users to subscribe to YouTube Premium or support artists directly through official platforms. Purchasing a Premium subscription is the best way to financially support the creators you listen to and ensure the continued growth of the platform. **Graphene-0** is built as a proof-of-concept for developers and enthusiasts, not to harm creators' revenues.
 
 ### 4. No Hosting of Copyrighted Material
 We do not host, upload, distribute, or store any audio, video, or copyrighted media files on our own servers. All online content accessed through this application is stored entirely on third-party servers (such as Google/YouTube or public catalog hosts) and remains the property of their respective copyright owners. The app merely acts as a conduit to stream publicly accessible links alongside the user's own local files.
 
 ### 5. User Responsibility & Legal Contact
-The software is provided **"AS IS"**, without warranty of any kind. The developers of **Graphene Zero** do not encourage or condone piracy. Users are solely responsible for ensuring their usage of this app complies with their local copyright laws and the Terms of Service of the platforms they access.
+The software is provided **"AS IS"**, without warranty of any kind. The developers of **Graphene-0** do not encourage or condone piracy. Users are solely responsible for ensuring their usage of this app complies with their local copyright laws and the Terms of Service of the platforms they access.
 
 Because we do not host any media files, we cannot process DMCA takedown requests for audio or video content. However, if you represent a copyright holder or have legal concerns regarding the open-source code itself, please contact us via email at: **tejvinay2008@gmail.com**
 
@@ -315,7 +315,7 @@ Because we do not host any media files, we cannot process DMCA takedown requests
 - **[InnerTune](https://github.com/z-huang/InnerTune)** — InnerTube architecture research inspiration
 - **Open-Source Libraries & Catalogs** — Kotlin Multiplatform, Compose Multiplatform, AndroidX Media3, Room, WorkManager, OkHttp, Retrofit, MusicBrainz, Cover Art Archive, LRCLIB, Audius, Internet Archive, and Jamendo
 
-*Graphene Zero is implemented independently from scratch under Apache-2.0 with zero shared GPL-3.0 source code.*
+*Graphene-0 is implemented independently from scratch under Apache-2.0 with zero shared GPL-3.0 source code.*
 
 ---
 
@@ -323,7 +323,7 @@ Because we do not host any media files, we cannot process DMCA takedown requests
 
 * **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md). **Strict Clean-Room Rule:** Do not paste GPL-3.0 or external copyleft source code into pull requests.
 * **Security:** See [SECURITY.md](SECURITY.md) for responsible vulnerability reporting.
-* **License:** **Graphene Zero** is licensed under the **Apache License 2.0** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+* **License:** **Graphene-0** is licensed under the **Apache License 2.0** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ---
 

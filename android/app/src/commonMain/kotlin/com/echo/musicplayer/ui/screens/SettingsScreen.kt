@@ -1487,7 +1487,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Optional manifest URL (`update.json`) for checking and installing signed Graphene Zero APKs.",
+                        text = "Optional manifest URL (`update.json`) for checking and installing signed Graphene-0 APKs.",
                         fontSize = 11.5.sp,
                         color = EchoTextSecondary
                     )

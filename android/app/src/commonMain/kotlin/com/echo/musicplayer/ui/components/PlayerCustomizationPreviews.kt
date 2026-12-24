@@ -802,7 +802,7 @@ private fun MiniPlayerStylePreviewCard(
                 if (havanaBitmap != null) {
                     Image(
                         bitmap = havanaBitmap,
-                        contentDescription = "Graphene Zero preview",
+                        contentDescription = "Graphene-0 preview",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -827,7 +827,7 @@ private fun MiniPlayerStylePreviewCard(
                 horizontalAlignment = Alignment.Start
             ) {
                 Text(
-                    text = "Graphene Zero",
+                    text = "Graphene-0",
                     fontSize = 8.5.sp.ssp,
                     fontWeight = FontWeight.Bold,
                     color = EchoOriginalTextPrimary,
@@ -1032,7 +1032,7 @@ private fun MiniAppThemePreviewCard(
                         if (havanaBitmap != null) {
                             Image(
                                 bitmap = havanaBitmap,
-                                contentDescription = "Graphene Zero cover",
+                                contentDescription = "Graphene-0 cover",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -1041,7 +1041,7 @@ private fun MiniAppThemePreviewCard(
                     Spacer(modifier = Modifier.width(5.dp.sdp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Graphene Zero",
+                            text = "Graphene-0",
                             fontSize = 7.sp.ssp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,

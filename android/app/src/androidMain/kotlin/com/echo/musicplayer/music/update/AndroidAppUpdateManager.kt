@@ -200,7 +200,7 @@ class AndroidAppUpdateManager(
             }
             runCatching {
                 appContext.startActivity(permIntent)
-                PlatformStorage.showToast("Allow app installs for Graphene Zero, then tap Install APK.")
+                PlatformStorage.showToast("Allow app installs for Graphene-0, then tap Install APK.")
             }.onFailure { err ->
                 _updateState.value = AppUpdateUiState.Error(
                     err.message ?: "Unable to open install permission settings."

@@ -673,7 +673,7 @@ class ProviderHealthMonitor(
     override fun exportSanitizedLogs(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         return buildString {
-            appendLine("=== Graphene Zero Provider Diagnostics ===")
+            appendLine("=== Graphene-0 Provider Diagnostics ===")
             appendLine("Exported: ${sdf.format(Date(clockMs()))}")
             appendLine()
             appendLine("-- Provider States --")

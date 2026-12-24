@@ -5,8 +5,8 @@
     <string name="nav_history">History</string>
     <string name="nav_artists">Artists</string>
     <string name="nav_home">Home</string>
-    <string name="widget_3x2_label">Graphene Zero (3×2)</string>
-    <string name="widget_4x2_label">Graphene Zero (4×2)</string>
+    <string name="widget_3x2_label">Graphene-0 (3×2)</string>
+    <string name="widget_4x2_label">Graphene-0 (4×2)</string>
     <string name="widget_3x2_desc">Compact transparent frosted-glass player widget</string>
     <string name="widget_4x2_desc">Wide transparent frosted-glass player widget</string>
     <string name="widget_artwork_desc">Track artwork</string>

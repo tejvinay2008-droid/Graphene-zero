@@ -42,7 +42,7 @@
                 android:shadowColor="#73000000"
                 android:shadowDy="1"
                 android:shadowRadius="3"
-                android:text="Graphene Zero"
+                android:text="Graphene-0"
                 android:textColor="#F2EFF1"
                 android:textSize="17sp"
                 android:textStyle="bold" />

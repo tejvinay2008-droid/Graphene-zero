@@ -312,7 +312,7 @@ class TrackDownloadWorker(
                     id = resolvedId,
                     title = entity.originalTitle,
                     artist = entity.artist.ifBlank { "Unknown Artist" },
-                    album = entity.album.ifBlank { "Graphene Zero" },
+                    album = entity.album.ifBlank { "Graphene-0" },
                     durationSeconds = (entity.durationMs / 1000L).toInt().coerceAtLeast(1),
                     audioFormat = verifiedFormat.name,
                     filePath = committed.localFilePath,

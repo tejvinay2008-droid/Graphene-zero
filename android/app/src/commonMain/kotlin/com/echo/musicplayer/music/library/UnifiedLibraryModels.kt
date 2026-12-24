@@ -55,7 +55,7 @@ data class DownloadedTrackProjection(
             id = stableId,
             title = originalTitle,
             artist = artist.ifBlank { "Unknown Artist" },
-            album = album.ifBlank { "Graphene Zero" },
+            album = album.ifBlank { "Graphene-0" },
             durationSeconds = (durationMs / 1000L).toInt().coerceAtLeast(1),
             audioFormat = audioFormat,
             filePath = localFilePath,

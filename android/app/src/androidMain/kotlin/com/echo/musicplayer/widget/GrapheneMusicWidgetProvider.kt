@@ -444,7 +444,7 @@ object GrapheneWidgetManager {
         if (activeTrack == null || activeTrack.id == "none" || isDismissed) {
             return WidgetStateSnapshot(
                 trackId = "none",
-                title = "Graphene Zero",
+                title = "Graphene-0",
                 artist = "Tap to play music",
                 isExplicit = false,
                 artworkUri = "",
@@ -463,7 +463,7 @@ object GrapheneWidgetManager {
 
         return WidgetStateSnapshot(
             trackId = activeTrack.id,
-            title = activeTrack.title.ifBlank { "Graphene Zero" },
+            title = activeTrack.title.ifBlank { "Graphene-0" },
             artist = activeTrack.artist.ifBlank { "Unknown Artist" },
             isExplicit = activeTrack.isExplicit,
             artworkUri = activeTrack.artworkUri,
