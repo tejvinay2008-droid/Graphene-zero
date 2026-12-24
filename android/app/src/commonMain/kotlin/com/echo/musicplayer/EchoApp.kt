@@ -100,7 +100,7 @@ import com.echo.musicplayer.ui.components.EchoExpandingHeader
 import com.echo.musicplayer.ui.components.EchoReusableHomeSearchOverlay
 import com.echo.musicplayer.ui.components.FrostBlurStageBackdrop
 import com.echo.musicplayer.ui.components.GrapheneBottomNavBarWithSearch
-import com.echo.musicplayer.ui.components.GrapheneIntroVideoOverlay
+import com.echo.musicplayer.ui.components.GrapheneSplashOverlay
 import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
 import com.echo.musicplayer.ui.components.LocalEchoDockBackdrop
@@ -1152,9 +1152,9 @@ fun EchoApp(
                 )
             }
 
-            // Launch Intro Video Overlay when hosted directly outside MainActivity
+            // Launch splash overlay when hosted directly outside MainActivity
             if (showLaunchOverlay && !introDismissed) {
-                GrapheneIntroVideoOverlay(
+                GrapheneSplashOverlay(
                     isAppInitialized = isInitialLoadComplete,
                     modifier = Modifier.fillMaxSize(),
                     onStartExit = { isIntroExitingDirect = true },

@@ -3756,7 +3756,9 @@ class MusicRepository(
         persistFollowedArtists()
     }
 
-    suspend fun reloadFromPersistedBackup() = withContext(echoIoDispatcher) {
+    suspend fun reloadFromPersistedBackup(
+        restoredDownloads: List<Track> = emptyList()
+    ) = withContext(echoIoDispatcher) {
         restoreMutex.withLock {
             loadPersistedOriginalTrackMeta()
             loadPersistedOverrides()
@@ -3769,6 +3771,19 @@ class MusicRepository(
             loadPersistedDownloadOrder()
             loadPersistedFollowedArtists()
             loadPersistedRecommendationState()
+            _savedSongs.clear()
+            loadPersistedSavedSongs()
+            restoredDownloads.forEach { dl ->
+                val readable = com.echo.musicplayer.platform.PlatformSongStorage.isSavedAudioReadable(dl.filePath) ||
+                    com.echo.musicplayer.platform.PlatformSongStorage.isSavedAudioReadable(dl.contentUri)
+                if (readable) {
+                    _savedSongs[dl.id] = dl
+                }
+            }
+            if (_savedSongs.isNotEmpty()) {
+                persistSavedSongsAsync()
+                applyLibrarySnapshot(_savedSongs.values.toList(), emptyList(), isManualRescan = false, persistCache = true)
+            }
             loadPersistedFavorites(syncPlayback = true)
             loadPersistedHistory()
             loadPersistedPlaylists()

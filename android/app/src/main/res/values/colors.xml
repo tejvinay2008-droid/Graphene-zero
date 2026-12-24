@@ -5,4 +5,6 @@
     <color name="background_dark">#0E0D11</color>
     <color name="surface_dark">#18161D</color>
     <color name="accent_purple">#C084FC</color>
+    <color name="ic_launcher_background">#121214</color>
+    <color name="splash_background">#121214</color>
 </resources>

@@ -335,10 +335,10 @@ fun Modifier.echoDialogEntrance(): Modifier = composed {
 fun EchoLaunchLoadingOverlay(
     modifier: Modifier = Modifier
 ) {
-    val wordmarkColor = Color(0xFFADA5A9)
+    val wordmarkColor = Color(0xFFEAE6DF)
     val infiniteTransition = rememberInfiniteTransition(label = "echoLaunchLoader")
     val wordmarkAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.68f,
+        initialValue = 0.72f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
@@ -350,30 +350,35 @@ fun EchoLaunchLoadingOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(GrapheneSplashBackground),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Centered cracked-CD video loading animation seamlessly blended onto pure #000000 black
-            GrapheneLoadingAnimation(
-                size = 240.dp,
-                cornerRadius = 0.dp
+            GrapheneAppIcon(
+                modifier = Modifier.size(116.dp)
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = com.echo.musicplayer.platform.AppBranding.appNameUpper,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 5.sp,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 4.sp,
                 color = wordmarkColor,
                 modifier = Modifier.graphicsLayer {
                     alpha = wordmarkAlpha
                 }
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            GrapheneLoadingAnimation(
+                size = 34.dp,
+                cornerRadius = 0.dp
             )
         }
     }

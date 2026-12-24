@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(ComposeColor.Black)
+                    .background(ComposeColor(0xFF121214))
             ) {
                 if (isRuntimeReady) {
                     Box(
@@ -254,7 +254,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (showIntroOverlay) {
-                    com.echo.musicplayer.ui.components.GrapheneIntroVideoOverlay(
+                    com.echo.musicplayer.ui.components.GrapheneSplashOverlay(
                         isAppInitialized = isAppInitialized,
                         modifier = Modifier
                             .fillMaxSize()
