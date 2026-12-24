@@ -49,7 +49,7 @@ Key engineering highlights:
 ### Audio DSP & 5-Band Equalizer
 * **Hardware 5-Band Equalizer (`PlatformAudioEffectManager`):** `60Hz`, `230Hz`, `910Hz`, `3.6kHz`, and `14kHz` bands, curated presets, Bass Boost, and Loudness Enhancer persisted across sessions.
 * **Spatial Audio (`EightDAudioProcessor`):** Real-time Media3 software PCM binaural/azimuth head-orbit panning with smooth wet/dry transitions.
-* **Dolby Atmos (`AtmosSpatialAudioProcessor`):** Software stereo-width and soundstage spatialization inside ExoPlayer's `AudioSink`.
+* **Spatial Surround (`AtmosSpatialAudioProcessor`):** Software stereo-width and soundstage spatialization inside ExoPlayer's `AudioSink`.
 * **Software Lossless Engine (`LosslessAudioProcessor`):** 64-bit internal PCM float/16-bit DSP processing pipeline tuned cleanly for ExoPlayer `AudioProcessingPipeline`.
 
 ### Themes & Ambient Customization
@@ -152,7 +152,7 @@ All **17** cards below showcase genuine screenshots from **Graphene Zero** (`com
 | **05** | **Classic Grid Player** | Iconic charcoal grid player canvas featuring `1:1` square art, `AUDIO \| VIDEO` switcher, scrubber & full transport dock. |
 | **06** | **Ambient Light Glow** | Soft edge-bleeding glow sampled live from album artwork or video frames without hard seams. |
 | **07** | **Time-Synced Lyrics** | Smooth auto-scrolling `LRCLIB` lyrics card inside Now Playing with built-in `.lrc` / plain-text editing support. |
-| **08** | **Pro Equalizer & DSP** | Interactive 5-band EQ (`60Hz`–`14kHz`) plus real-time **Spatial Audio** (video preview) & **Dolby Atmos** (GIF preview) DSP toggles. |
+| **08** | **Pro Equalizer & DSP** | Interactive 5-band EQ (`60Hz`–`14kHz`) plus real-time **Spatial Audio** (GIF preview) & **Lossless Audio** (waveform preview) DSP toggles. |
 | **09** | **Unified Songs Library** | Unified `SONGS` catalog combining downloaded offline tracks (`MP3` / `MP4` / `MKV`) and local audio with quick actions, delete, and instant queue start. |
 | **10** | **Custom Cover Playlists** | Grid playlists overview with pinned **Favorite** banner, **DOWNLOAD** collection & custom photo/GIF/video covers. |
 | **11** | **Seamless Hero Fade** | Flush-top cover art (`Favorite / Liked Songs`) smoothly fading downward into the signature grid lines and tracklist. |

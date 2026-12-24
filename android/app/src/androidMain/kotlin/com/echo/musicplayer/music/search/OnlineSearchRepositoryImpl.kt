@@ -89,8 +89,15 @@ class OnlineSearchRepositoryImpl(
                     )
                 }
 
-            val providerSuggestions = providerRegistry.activeConfiguredProviders()
-                .flatMap { provider -> provider.getSuggestions(cleanPrefix, 6) }
+            val activeProviders = providerRegistry.activeConfiguredProviders()
+            val ytmSuggestionsProvider = activeProviders.firstOrNull { it.source == ProviderSource.YOUTUBE_MUSIC }
+            val providerSuggestions = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                if (ytmSuggestionsProvider != null) {
+                    ytmSuggestionsProvider.getSuggestions(cleanPrefix, 6)
+                } else {
+                    activeProviders.flatMap { provider -> provider.getSuggestions(cleanPrefix, 6) }
+                }
+            }.orEmpty()
 
             _liveSuggestions.value = (historyMatches + providerSuggestions)
                 .distinctBy { it.text.lowercase().trim() }
@@ -161,15 +168,21 @@ class OnlineSearchRepositoryImpl(
         val ytmProvider = providers.firstOrNull { it.source == ProviderSource.YOUTUBE_MUSIC }
         val secondaryProviders = providers.filter { it.source != ProviderSource.YOUTUBE_MUSIC }
 
-        suspend fun runBatchForProviders(targetProviders: List<com.echo.musicplayer.music.providers.MusicProvider>) = coroutineScope {
+        suspend fun runBatchForProviders(
+            targetProviders: List<com.echo.musicplayer.music.providers.MusicProvider>,
+            timeoutMs: Long? = null
+        ) = coroutineScope {
+            suspend fun <R> runWithOptionalTimeout(block: suspend () -> R): R? =
+                if (timeoutMs != null) kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { block() } else block()
+
             val trackTasks = when {
                 wantVideos -> targetProviders.mapNotNull { provider ->
                     val offset = trackOffsets[provider.source] ?: return@mapNotNull null
-                    async { provider.source to provider.searchVideos(cleanQuery, TRACK_PAGE_SIZE, offset) }
+                    async { provider.source to runWithOptionalTimeout { provider.searchVideos(cleanQuery, TRACK_PAGE_SIZE, offset) } }
                 }
                 wantTracks -> targetProviders.mapNotNull { provider ->
                     val offset = trackOffsets[provider.source] ?: return@mapNotNull null
-                    async { provider.source to provider.searchTracks(cleanQuery, TRACK_PAGE_SIZE, offset) }
+                    async { provider.source to runWithOptionalTimeout { provider.searchTracks(cleanQuery, TRACK_PAGE_SIZE, offset) } }
                 }
                 else -> emptyList()
             }
@@ -177,21 +190,21 @@ class OnlineSearchRepositoryImpl(
             val artistTasks = if (wantArtists) {
                 targetProviders.mapNotNull { provider ->
                     val offset = artistOffsets[provider.source] ?: return@mapNotNull null
-                    async { provider.source to provider.searchArtists(cleanQuery, SECONDARY_PAGE_SIZE, offset) }
+                    async { provider.source to runWithOptionalTimeout { provider.searchArtists(cleanQuery, SECONDARY_PAGE_SIZE, offset) } }
                 }
             } else emptyList()
 
             val albumTasks = if (wantAlbums) {
                 targetProviders.mapNotNull { provider ->
                     val offset = albumOffsets[provider.source] ?: return@mapNotNull null
-                    async { provider.source to provider.searchAlbums(cleanQuery, SECONDARY_PAGE_SIZE, offset) }
+                    async { provider.source to runWithOptionalTimeout { provider.searchAlbums(cleanQuery, SECONDARY_PAGE_SIZE, offset) } }
                 }
             } else emptyList()
 
             val playlistTasks = if (wantPlaylists) {
                 targetProviders.mapNotNull { provider ->
                     val offset = playlistOffsets[provider.source] ?: return@mapNotNull null
-                    async { provider.source to provider.searchPlaylists(cleanQuery, SECONDARY_PAGE_SIZE, offset) }
+                    async { provider.source to runWithOptionalTimeout { provider.searchPlaylists(cleanQuery, SECONDARY_PAGE_SIZE, offset) } }
                 }
             } else emptyList()
 
@@ -210,7 +223,9 @@ class OnlineSearchRepositoryImpl(
                         if (res.error is NetworkError.Offline) sawOfflineError = true
                         if (anyErrorMessage == null) anyErrorMessage = res.error.userMessage
                     }
-                    AppResult.Loading -> Unit
+                    AppResult.Loading, null -> {
+                        trackOffsets[source] = null
+                    }
                 }
             }
             val ytmTracks = tracksByProvider[ProviderSource.YOUTUBE_MUSIC].orEmpty()
@@ -242,7 +257,9 @@ class OnlineSearchRepositoryImpl(
                         if (res.error is NetworkError.Offline) sawOfflineError = true
                         if (anyErrorMessage == null) anyErrorMessage = res.error.userMessage
                     }
-                    AppResult.Loading -> Unit
+                    AppResult.Loading, null -> {
+                        artistOffsets[source] = null
+                    }
                 }
             }
             val ytmArtists = artistsByProvider[ProviderSource.YOUTUBE_MUSIC].orEmpty()
@@ -268,7 +285,9 @@ class OnlineSearchRepositoryImpl(
                         if (res.error is NetworkError.Offline) sawOfflineError = true
                         if (anyErrorMessage == null) anyErrorMessage = res.error.userMessage
                     }
-                    AppResult.Loading -> Unit
+                    AppResult.Loading, null -> {
+                        albumOffsets[source] = null
+                    }
                 }
             }
             val ytmAlbums = albumsByProvider[ProviderSource.YOUTUBE_MUSIC].orEmpty()
@@ -294,7 +313,9 @@ class OnlineSearchRepositoryImpl(
                         if (res.error is NetworkError.Offline) sawOfflineError = true
                         if (anyErrorMessage == null) anyErrorMessage = res.error.userMessage
                     }
-                    AppResult.Loading -> Unit
+                    AppResult.Loading, null -> {
+                        playlistOffsets[source] = null
+                    }
                 }
             }
             val ytmPlaylists = playlistsByProvider[ProviderSource.YOUTUBE_MUSIC].orEmpty()
@@ -313,10 +334,10 @@ class OnlineSearchRepositoryImpl(
             val ytmReturnedAny = accumulatedTracks.isNotEmpty() || accumulatedArtists.isNotEmpty() ||
                 accumulatedAlbums.isNotEmpty() || accumulatedPlaylists.isNotEmpty()
             if (!ytmReturnedAny && !sawOfflineError && secondaryProviders.isNotEmpty()) {
-                runBatchForProviders(secondaryProviders)
+                runBatchForProviders(secondaryProviders, timeoutMs = 3_000L)
             }
         } else {
-            runBatchForProviders(providers)
+            runBatchForProviders(providers, timeoutMs = 3_000L)
         }
 
         val dedupedTracks = deduplicateTracks(accumulatedTracks, preferVideo = wantVideos)

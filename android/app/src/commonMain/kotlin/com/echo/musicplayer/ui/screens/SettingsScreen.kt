@@ -167,9 +167,8 @@ fun SettingsScreen(
     val loudnessBoostMb by prefs.loudnessBoostMb.collectAsState()
     val keepScreenOn by prefs.keepScreenOn.collectAsState()
     val videoInPlayer by prefs.videoInPlayer.collectAsState()
-    val dolbyAtmosEnabled by prefs.dolbyAtmosEnabled.collectAsState()
+    val losslessAudioEnabled by prefs.losslessAudioEnabled.collectAsState()
     val eightDAudioEnabled by prefs.eightDAudioEnabled.collectAsState()
-    val spatialAudioStatus by com.echo.musicplayer.audiofx.PlatformAudioEffectManager.spatialAudioStatus.collectAsState()
     val downloadFolderTreeUri by prefs.downloadFolderTreeUri.collectAsState()
     val downloadFolderLabel by prefs.downloadFolderLabel.collectAsState()
     var downloadFolderError by remember { mutableStateOf<String?>(null) }
@@ -641,14 +640,14 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     SettingsToggleRow(
-                        label = "Dolby Atmos",
-                        subtitle = if (dolbyAtmosEnabled) {
-                            spatialAudioStatus
+                        label = "Lossless Audio",
+                        subtitle = if (losslessAudioEnabled) {
+                            "High-clarity bit-perfect software DSP (Active)"
                         } else {
-                            "3D stereo spatialization & dynamic clarity (Off)"
+                            "Bit-perfect PCM float/16-bit clarity (Off)"
                         },
-                        checked = dolbyAtmosEnabled,
-                        onCheckedChange = { prefs.toggleDolbyAtmos() }
+                        checked = losslessAudioEnabled,
+                        onCheckedChange = { prefs.toggleLosslessAudio() }
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))

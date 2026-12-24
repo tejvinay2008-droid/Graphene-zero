@@ -86,6 +86,9 @@ import com.echo.musicplayer.model.Artist
 import com.echo.musicplayer.model.Track
 import com.echo.musicplayer.platform.PlatformImagePicker
 import com.echo.musicplayer.platform.PlatformStorage
+import com.echo.musicplayer.platform.PlatformYouTubeAccountSession
+import com.echo.musicplayer.platform.PlatformYouTubeLoginDialog
+import com.echo.musicplayer.platform.YouTubeAccountState
 import com.echo.musicplayer.platform.echoIoDispatcher
 import com.echo.musicplayer.settings.EchoPreferencesManager
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
@@ -179,8 +182,10 @@ fun ProfileScreen(
     }
 
     var showEditProfileSheet by remember { mutableStateOf(false) }
-    LaunchedEffect(showEditProfileSheet) {
-        onEditSheetVisibilityChanged(showEditProfileSheet)
+    var showYouTubeLoginDialog by remember { mutableStateOf(false) }
+    val ytmAccountState by PlatformYouTubeAccountSession.accountState.collectAsState()
+    LaunchedEffect(showEditProfileSheet, showYouTubeLoginDialog) {
+        onEditSheetVisibilityChanged(showEditProfileSheet || showYouTubeLoginDialog)
     }
     DisposableEffect(Unit) {
         onDispose { onEditSheetVisibilityChanged(false) }
@@ -270,7 +275,7 @@ fun ProfileScreen(
             }
 
             if (windowInfo.isExpanded) {
-                // Expanded / Landscape Tablets: Balanced 2-Column Arrangement (Taste+Artists left, MostListened+Actions right)
+                // Expanded / Landscape Tablets: Balanced 2-Column Arrangement (Account+Taste+Artists left, MostListened+Actions right)
                 item(key = "profile_tablet_two_col", contentType = "profile_tablet_two_col") {
                     CenteredProfileSection {
                         Row(
@@ -278,7 +283,21 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(14.dp.sdp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            Box(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(14.dp.sdp)
+                            ) {
+                                ProfileYouTubeAccountCard(
+                                    accountState = ytmAccountState,
+                                    cardFill = cardFill,
+                                    variantFill = variantFill,
+                                    cardBorder = cardBorder,
+                                    onSignInClick = { showYouTubeLoginDialog = true },
+                                    onSignOutClick = {
+                                        PlatformYouTubeAccountSession.signOut()
+                                        PlatformStorage.showToast("Signed out of YouTube Music")
+                                    }
+                                )
                                 ProfileTasteAndArtistsCard(
                                     preferredLanguages = preferredLanguages,
                                     followedArtists = followedArtists,
@@ -326,6 +345,23 @@ fun ProfileScreen(
                     }
                 }
             } else {
+                // Optional YouTube Music Account Card
+                item(key = "profile_ytm_account_card", contentType = "profile_ytm_account") {
+                    CenteredProfileSection {
+                        ProfileYouTubeAccountCard(
+                            accountState = ytmAccountState,
+                            cardFill = cardFill,
+                            variantFill = variantFill,
+                            cardBorder = cardBorder,
+                            onSignInClick = { showYouTubeLoginDialog = true },
+                            onSignOutClick = {
+                                PlatformYouTubeAccountSession.signOut()
+                                PlatformStorage.showToast("Signed out of YouTube Music")
+                            }
+                        )
+                    }
+                }
+
                 // 3. Music Taste & Top Artists Card (22.sdp corners)
                 item(key = "profile_taste_card", contentType = "profile_taste") {
                     CenteredProfileSection {
@@ -412,6 +448,195 @@ fun ProfileScreen(
                     prefs.setUserAvatarUri(null)
                 }
             )
+        }
+
+        if (showYouTubeLoginDialog) {
+            PlatformYouTubeLoginDialog(
+                onDismiss = { showYouTubeLoginDialog = false },
+                onSignedIn = {
+                    showYouTubeLoginDialog = false
+                    PlatformStorage.showToast("Signed in to YouTube Music")
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileYouTubeAccountCard(
+    accountState: YouTubeAccountState,
+    cardFill: Color,
+    variantFill: Color,
+    cardBorder: Color,
+    onSignInClick: () -> Unit,
+    onSignOutClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp.sdp)
+    val primaryInteraction = remember { MutableInteractionSource() }
+    val secondaryInteraction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardFill)
+            .border(1.dp, cardBorder, shape)
+            .padding(horizontal = 18.dp.sdp, vertical = 16.dp.sdp),
+        verticalArrangement = Arrangement.spacedBy(10.dp.sdp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp.sdp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp.sdp)
+                    .clip(CircleShape)
+                    .background(variantFill)
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp.sdp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (accountState.isSignedIn) {
+                        accountState.accountLabel.ifBlank { "YouTube Music Account" }
+                    } else {
+                        "YouTube Music Account"
+                    },
+                    fontSize = 15.sp.ssp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (accountState.isSignedIn) {
+                        accountState.accountSubtitle.ifBlank { "Session stored privately on device" }
+                    } else {
+                        "Optional sign-in • App works without login"
+                    },
+                    fontSize = 11.5.sp.ssp,
+                    color = Color(0xFFADA5A9),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (accountState.isSignedIn) Color(0x2856D37E) else Color.White.copy(alpha = 0.08f)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (accountState.isSignedIn) Color(0x7056D37E) else Color.White.copy(alpha = 0.14f),
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 10.dp.sdp, vertical = 4.dp.sdp)
+            ) {
+                Text(
+                    text = if (accountState.isSignedIn) "Connected" else "Signed Out",
+                    fontSize = 10.5.sp.ssp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (accountState.isSignedIn) Color(0xFF7BE89D) else Color(0xFFADA5A9)
+                )
+            }
+        }
+
+        Text(
+            text = if (accountState.isSignedIn) {
+                "Your WebView session stays privately inside app storage on this device and is never included in backups or logs."
+            } else {
+                "Connect optionally for personalized YouTube Music sessions. Local playback, offline downloads, and search remain available without signing in."
+            },
+            fontSize = 12.sp.ssp,
+            lineHeight = 17.sp.ssp,
+            color = Color(0xFFD6CFD3)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp.sdp)
+        ) {
+            if (!accountState.isSignedIn) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .echoPressScale(primaryInteraction, 0.96f)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .clickable(
+                            interactionSource = primaryInteraction,
+                            indication = null,
+                            onClick = onSignInClick
+                        )
+                        .padding(vertical = 10.dp.sdp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Sign In with YouTube Music",
+                        fontSize = 12.5.sp.ssp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1A1418)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .echoPressScale(primaryInteraction, 0.96f)
+                        .clip(RoundedCornerShape(50))
+                        .background(variantFill)
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                        .clickable(
+                            interactionSource = primaryInteraction,
+                            indication = null,
+                            onClick = onSignInClick
+                        )
+                        .padding(vertical = 9.dp.sdp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Switch Account",
+                        fontSize = 12.sp.ssp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .echoPressScale(secondaryInteraction, 0.96f)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x28FF6B6B))
+                        .border(1.dp, Color(0x66FF6B6B), RoundedCornerShape(50))
+                        .clickable(
+                            interactionSource = secondaryInteraction,
+                            indication = null,
+                            onClick = onSignOutClick
+                        )
+                        .padding(vertical = 9.dp.sdp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Sign Out",
+                        fontSize = 12.sp.ssp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFFB2B2)
+                    )
+                }
+            }
         }
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +66,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,6 +86,7 @@ import com.echo.musicplayer.ui.theme.EchoHeaderSurface
 import com.echo.musicplayer.ui.theme.EchoHeaderSurfaceVariant
 import com.echo.musicplayer.ui.theme.EchoHeaderText
 import com.echo.musicplayer.ui.theme.EchoHeaderTextSecondary
+import com.echo.musicplayer.ui.theme.EchoFontFamily
 import com.echo.musicplayer.ui.theme.LocalAppGlassSurface
 import com.echo.musicplayer.ui.theme.LocalEchoStrings
 import com.echo.musicplayer.ui.theme.localizedScreenTitle
@@ -129,19 +133,25 @@ fun EchoExpandingHeader(
         EchoNavigationItem(s.navSettings, Icons.Rounded.Settings, EchoScreen.Settings)
     )
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = 6.dp.sdp)
+    ) {
+        val windowInfo = LocalGrapheneWindowInfo.current
         val screenHeight = maxHeight
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val collapsedBaseHeight = 76.dp.sdp
-        val expandedBaseHeight = 380.dp.sdp
-        val minExpandedHeight = 220.dp.sdp
+        val collapsedContentHeight = 62.dp.sdp
+        val collapsedHeight = statusBarTop + collapsedContentHeight
+        val expandedBaseHeight = statusBarTop + 368.dp.sdp
+        val minExpandedHeight = statusBarTop + 210.dp.sdp
         // Calculate responsive max allowed height: leave room for bottom mini-player and safe area
         val maxAllowedExpandedHeight = (screenHeight - navBarBottom - 88.dp.sdp).coerceAtLeast(minExpandedHeight)
-        // Natural ideal height to display all 5 items comfortably without clipping on 20:9 screens: ~380.sdp + statusBarTop
-        val targetExpandedHeight = (expandedBaseHeight + statusBarTop).coerceAtMost(maxAllowedExpandedHeight)
+        // Natural ideal height to display all 5 items comfortably without clipping on 20:9 screens
+        val targetExpandedHeight = expandedBaseHeight.coerceAtMost(maxAllowedExpandedHeight)
 
-        val collapsedHeight = collapsedBaseHeight + statusBarTop
         val expandProgress by animateFloatAsState(
             targetValue = if (isExpanded) 1f else 0f,
             animationSpec = spring(
@@ -154,8 +164,18 @@ fun EchoExpandingHeader(
         val collapsedHeightPx = with(density) { collapsedHeight.toPx() }
         val expandedHeightPx = with(density) { targetExpandedHeight.toPx() }
         val travelDistancePx = (expandedHeightPx - collapsedHeightPx).coerceAtLeast(0f)
-        val expandedShape = RoundedCornerShape(bottomStart = 26.dp.sdp, bottomEnd = 26.dp.sdp)
-        val collapsedShape = RoundedCornerShape(bottomStart = 24.dp.sdp, bottomEnd = 24.dp.sdp)
+        val expandedShape = RoundedCornerShape(
+            topStart = 0.dp,
+            topEnd = 0.dp,
+            bottomStart = 26.dp.sdp,
+            bottomEnd = 26.dp.sdp
+        )
+        val collapsedShape = RoundedCornerShape(
+            topStart = 0.dp,
+            topEnd = 0.dp,
+            bottomStart = 26.dp.sdp,
+            bottomEnd = 26.dp.sdp
+        )
 
         // Title to display when collapsed (shows originating screen on Now Playing, or current screen title)
         val displayTitle = if (currentScreen == EchoScreen.NowPlaying) {
@@ -215,20 +235,36 @@ fun EchoExpandingHeader(
         val headerDrawerFill = when (glassSurface.appStyleMode) {
             AppStyleMode.DEFAULT_THEME -> EchoHeaderSurface
             AppStyleMode.AMBIENT_THEME -> EchoHeaderSurface
-            AppStyleMode.FROST_GLASS_THEME -> EchoHeaderSurface.copy(alpha = 0.84f)
+            AppStyleMode.FROST_GLASS_THEME -> EchoHeaderSurface.copy(alpha = 0.86f)
         }
         val headerBarFill = when (glassSurface.appStyleMode) {
             AppStyleMode.DEFAULT_THEME -> EchoHeaderSurface
             AppStyleMode.AMBIENT_THEME -> EchoHeaderSurface
-            AppStyleMode.FROST_GLASS_THEME -> EchoHeaderSurface.copy(alpha = 0.68f)
+            AppStyleMode.FROST_GLASS_THEME -> EchoHeaderSurface.copy(alpha = 0.72f)
         }
-        val headerGlassBorder = when (glassSurface.appStyleMode) {
-            AppStyleMode.DEFAULT_THEME -> EchoHeaderBorder
-            AppStyleMode.AMBIENT_THEME -> EchoHeaderBorder
-            AppStyleMode.FROST_GLASS_THEME -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f)
+        val headerRimBrush = remember(glassSurface.appStyleMode) {
+            if (glassSurface.appStyleMode == AppStyleMode.FROST_GLASS_THEME) {
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.45f to Color.Transparent,
+                    0.78f to Color.White.copy(alpha = 0.14f),
+                    1.0f to Color.White.copy(alpha = 0.24f)
+                )
+            } else {
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.45f to Color.Transparent,
+                    0.78f to Color.White.copy(alpha = 0.08f),
+                    1.0f to Color.White.copy(alpha = 0.14f)
+                )
+            }
         }
 
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .then(if (windowInfo.isTablet) Modifier.widthIn(max = 960.dp).fillMaxWidth() else Modifier.fillMaxWidth())
+        ) {
             // GPU-translated Expanded Drawer Panel (zero per-frame height relayout on 90Hz+ displays)
             if (isExpanded || expandProgress > 0.005f) {
                 Box(
@@ -243,21 +279,14 @@ fun EchoExpandingHeader(
                             shadowElevation = 0f
                         }
                         .background(headerDrawerFill)
-                        .then(
-                            if (glassSurface.isTranslucentShell) {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    color = headerGlassBorder,
-                                    shape = expandedShape
-                                )
-                            } else {
-                                Modifier
-                            }
+                        .border(
+                            width = 1.dp.sdp,
+                            brush = headerRimBrush,
+                            shape = expandedShape
                         )
-                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         .padding(
-                            start = 20.dp.sdp,
-                            end = 20.dp.sdp,
+                            start = 18.dp.sdp,
+                            end = 18.dp.sdp,
                             top = collapsedHeight,
                             bottom = 12.dp.sdp
                         )
@@ -309,10 +338,12 @@ fun EchoExpandingHeader(
                                     ) {
                                         Text(
                                             text = item.title,
+                                            fontFamily = EchoFontFamily,
                                             fontSize = 17.sp.ssp,
                                             fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
                                             color = if (isSelected) EchoHeaderText else EchoHeaderTextSecondary,
-                                            letterSpacing = 0.8.sp.ssp
+                                            letterSpacing = 0.8.sp.ssp,
+                                            lineHeight = 22.sp.ssp
                                         )
 
                                         Icon(
@@ -344,12 +375,23 @@ fun EchoExpandingHeader(
             }
 
             // Pinned fixed-height top bar masking the sliding drawer cleanly
-            val topBarShape = if (expandProgress > 0.05f) RoundedCornerShape(0.dp) else collapsedShape
+            val topBarShape = if (expandProgress > 0.05f) {
+                RoundedCornerShape(0.dp)
+            } else {
+                collapsedShape
+            }
             Box(
                 modifier = Modifier
                     .zIndex(2f)
                     .fillMaxWidth()
                     .height(collapsedHeight)
+                    .shadow(
+                        elevation = 8.dp.sdp,
+                        shape = topBarShape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = 0.24f),
+                        spotColor = Color.Black.copy(alpha = 0.30f)
+                    )
                     .graphicsLayer {
                         shape = topBarShape
                         clip = true
@@ -357,27 +399,26 @@ fun EchoExpandingHeader(
                     }
                     .background(headerBarFill)
                     .then(
-                        if (glassSurface.isTranslucentShell && expandProgress <= 0.05f) {
-                            Modifier.border(1.dp, headerGlassBorder, topBarShape)
+                        if (expandProgress <= 0.05f) {
+                            Modifier.border(1.dp.sdp, headerRimBrush, topBarShape)
                         } else {
                             Modifier
                         }
                     )
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .then(collapsedGestureModifier)
                     .padding(
-                        start = 20.dp.sdp,
-                        end = 20.dp.sdp,
-                        top = statusBarTop + 10.dp.sdp,
-                        bottom = 10.dp.sdp
-                    )
+                        start = 18.dp.sdp,
+                        end = 18.dp.sdp,
+                        top = statusBarTop
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 val userAvatarUri by EchoPreferencesManager.instance.userAvatarUri.collectAsState()
                 val profileEntryInteraction = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp.sdp)
+                        .height(collapsedContentHeight)
                         .then(
                             if (isExpanded) {
                                 Modifier.pointerInput(Unit) {
@@ -412,7 +453,8 @@ fun EchoExpandingHeader(
                         ) {
                             Text(
                                 text = s.navProfile,
-                                fontSize = 26.sp.ssp,
+                                fontFamily = EchoFontFamily,
+                                fontSize = 25.sp.ssp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = EchoHeaderText,
                                 letterSpacing = 0.8.sp.ssp,
@@ -421,7 +463,7 @@ fun EchoExpandingHeader(
                             if (!userAvatarUri.isNullOrBlank()) {
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp.sdp)
+                                        .size(28.dp.sdp)
                                         .clip(CircleShape)
                                         .border(1.5.dp, EchoHeaderText, CircleShape)
                                 ) {
@@ -463,7 +505,8 @@ fun EchoExpandingHeader(
                     } else {
                         Text(
                             text = displayTitle,
-                            fontSize = 26.sp.ssp,
+                            fontFamily = EchoFontFamily,
+                            fontSize = 25.sp.ssp,
                             fontWeight = FontWeight.ExtraBold,
                             color = EchoHeaderText,
                             letterSpacing = 0.8.sp.ssp,
@@ -481,7 +524,7 @@ fun EchoExpandingHeader(
                             ) {
                                 EchoSearchLensIcon(
                                     tint = EchoHeaderText,
-                                    size = 29.dp.sdp
+                                    size = 28.dp.sdp
                                 )
                             }
                         }

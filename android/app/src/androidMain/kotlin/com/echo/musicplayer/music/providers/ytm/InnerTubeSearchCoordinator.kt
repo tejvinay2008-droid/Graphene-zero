@@ -15,6 +15,7 @@ import com.echo.musicplayer.music.domain.SearchSuggestion
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -93,8 +94,17 @@ class InnerTubeSearchCoordinator(
         val resultAndTopCard = if (safeOffset == 0 && clientManager.isRemoteProductionEndpoint()) {
             coroutineScope {
                 val songsDeferred = async { executeSearchRequest(cleanQuery, PARAMS_SONGS, null) }
-                val topCardDeferred = async { executeSearchRequest(cleanQuery, null, null) }
-                songsDeferred.await() to topCardDeferred.await()
+                val topCardDeferred = async {
+                    withTimeoutOrNull(2200L) { executeSearchRequest(cleanQuery, null, null) }
+                }
+                val songsRes = songsDeferred.await()
+                val topRes = if (songsRes is AppResult.Success) {
+                    withTimeoutOrNull(450L) { topCardDeferred.await() }
+                } else {
+                    topCardDeferred.await()
+                }
+                topCardDeferred.cancel()
+                songsRes to topRes
             }
         } else {
             executeSearchRequest(
@@ -726,12 +736,22 @@ class InnerTubeSearchCoordinator(
         }.toString()
 
         val initialVisitor = clientManager.ensureVisitorData()
-        var res = clientManager.executePostJson(url, buildSearchPayload(initialVisitor), clientManager.webHeaders(initialVisitor))
+        var res = clientManager.executePostJson(
+            url,
+            buildSearchPayload(initialVisitor),
+            clientManager.webHeaders(initialVisitor),
+            client = clientManager.searchApiClient
+        )
         val firstErrCode = ((res as? AppResult.Error)?.error as? NetworkError.HttpError)?.statusCode
         if (firstErrCode in listOf(400, 403) && clientManager.isRemoteProductionEndpoint()) {
             clientManager.invalidateVisitorData()
             val refreshedVisitor = clientManager.ensureVisitorData()
-            res = clientManager.executePostJson(url, buildSearchPayload(refreshedVisitor), clientManager.webHeaders(refreshedVisitor))
+            res = clientManager.executePostJson(
+                url,
+                buildSearchPayload(refreshedVisitor),
+                clientManager.webHeaders(refreshedVisitor),
+                client = clientManager.searchApiClient
+            )
         }
 
         when (res) {
@@ -923,6 +943,19 @@ class InnerTubeSearchCoordinator(
         )
     }
 
+    private fun collectSectionRenderers(sections: JsonArray): List<JsonObject> {
+        val flattened = mutableListOf<JsonObject>()
+        for (secEl in sections) {
+            val secObj = secEl as? JsonObject ?: continue
+            flattened += secObj
+            val itemSec = secObj.obj("itemSectionRenderer")?.arr("contents") ?: continue
+            for (innerEl in itemSec) {
+                (innerEl as? JsonObject)?.let { flattened += it }
+            }
+        }
+        return flattened
+    }
+
     private fun extractShelfItemsAndContinuation(root: JsonObject, isContinuation: Boolean): Pair<List<JsonObject>, String?> {
         if (isContinuation) {
             val shelfCont = root.obj("continuationContents")?.obj("musicShelfContinuation") ?: return emptyList<JsonObject>() to null
@@ -932,8 +965,8 @@ class InnerTubeSearchCoordinator(
         val tabs = root.obj("contents")?.obj("tabbedSearchResultsRenderer")?.arr("tabs") ?: return emptyList<JsonObject>() to null
         for (tabEl in tabs) {
             val sections = (tabEl as? JsonObject)?.obj("tabRenderer")?.obj("content")?.obj("sectionListRenderer")?.arr("contents") ?: continue
-            for (secEl in sections) {
-                val shelf = (secEl as? JsonObject)?.obj("musicShelfRenderer") ?: continue
+            for (secObj in collectSectionRenderers(sections)) {
+                val shelf = secObj.obj("musicShelfRenderer") ?: continue
                 val items = shelf.arr("contents")?.mapNotNull { (it as? JsonObject)?.obj("musicResponsiveListItemRenderer") }.orEmpty()
                 if (items.isNotEmpty()) return items to extractContinuationToken(shelf.arr("continuations"))
             }
@@ -946,8 +979,8 @@ class InnerTubeSearchCoordinator(
         val collected = mutableListOf<JsonObject>()
         for (tabEl in tabs) {
             val sections = (tabEl as? JsonObject)?.obj("tabRenderer")?.obj("content")?.obj("sectionListRenderer")?.arr("contents") ?: continue
-            for (secEl in sections) {
-                val shelf = (secEl as? JsonObject)?.obj("musicShelfRenderer") ?: continue
+            for (secObj in collectSectionRenderers(sections)) {
+                val shelf = secObj.obj("musicShelfRenderer") ?: continue
                 shelf.arr("contents")?.mapNotNullTo(collected) { (it as? JsonObject)?.obj("musicResponsiveListItemRenderer") }
             }
         }
@@ -976,8 +1009,8 @@ class InnerTubeSearchCoordinator(
         val collected = mutableListOf<ParsedTrackEntry>()
         for (tabEl in tabs) {
             val sections = (tabEl as? JsonObject)?.obj("tabRenderer")?.obj("content")?.obj("sectionListRenderer")?.arr("contents") ?: continue
-            for (secEl in sections) {
-                val cardShelf = (secEl as? JsonObject)?.obj("musicCardShelfRenderer") ?: continue
+            for (secObj in collectSectionRenderers(sections)) {
+                val cardShelf = secObj.obj("musicCardShelfRenderer") ?: continue
                 parseTopCardShelfEntry(cardShelf, forceVideo)?.let { collected += it }
                 cardShelf.arr("contents")?.forEach { subEl ->
                     val renderer = (subEl as? JsonObject)?.obj("musicResponsiveListItemRenderer") ?: return@forEach
@@ -991,7 +1024,10 @@ class InnerTubeSearchCoordinator(
     private fun parseTopCardShelfEntry(cardShelf: JsonObject, forceVideo: Boolean): ParsedTrackEntry? {
         val title = parseRunsList(cardShelf.obj("title")?.arr("runs")).joinToString("") { it.text }.trim()
         if (title.isEmpty()) return null
+        val overlayWatch = cardShelf.obj("thumbnailOverlay")?.obj("musicItemThumbnailOverlayRenderer")
+            ?.obj("content")?.obj("musicPlayButtonRenderer")?.obj("playNavigationEndpoint")?.obj("watchEndpoint")
         val activeWatch = cardShelf.obj("onTap")?.obj("watchEndpoint")
+            ?: overlayWatch
             ?: cardShelf.obj("title")?.arr("runs")?.firstNotNullOfOrNull { (it as? JsonObject)?.obj("navigationEndpoint")?.obj("watchEndpoint") }
             ?: cardShelf.arr("buttons")?.firstNotNullOfOrNull { (it as? JsonObject)?.obj("buttonRenderer")?.obj("command")?.obj("watchEndpoint") }
         val videoId = activeWatch?.str("videoId")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -1031,7 +1067,7 @@ class InnerTubeSearchCoordinator(
             artistName = nonDescSegments.first().text.trim()
             if (artistBrowseId == null) artistBrowseId = nonDescSegments.first().browseId
         }
-        val resolvedArtist = artistName?.takeIf { it.isNotBlank() } ?: return null
+        val resolvedArtist = artistName?.takeIf { it.isNotBlank() } ?: "YouTube Music"
         val coverUrl = extractHighResThumbnail(cardShelf) ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
         val lowerArtist = resolvedArtist.lowercase()
         val isAutoGen = videoType == "MUSIC_VIDEO_TYPE_ATV" || lowerArtist.endsWith(" - topic") || lowerArtist.contains("auto-generated")
@@ -1103,17 +1139,24 @@ class InnerTubeSearchCoordinator(
             val rawTitle = track.title.lowercase()
             val rawArtist = track.artistName.lowercase()
             val normTitle = normalizeSearchMatch(track.title)
-            val combinedNorm = "$normTitle ${normalizeSearchMatch(track.artistName)}".trim()
+            val normArtist = normalizeSearchMatch(track.artistName)
+            val combinedNorm = "$normTitle $normArtist".trim()
+            val allTokensMatched = queryTokens.isNotEmpty() && queryTokens.all { combinedNorm.contains(it) }
+            val titleMatchesWithoutArtist = if (normArtist.isNotBlank() && queryTokens.any { normArtist.contains(it) }) {
+                val remainingQuery = queryTokens.filterNot { normArtist.contains(it) }.joinToString(" ")
+                remainingQuery.isNotBlank() && (normTitle == remainingQuery || normTitle.startsWith(remainingQuery))
+            } else false
 
             var score = when {
-                normTitle == normQuery && normQuery.isNotEmpty() -> 420
-                normTitle.startsWith(normQuery) && normQuery.isNotEmpty() -> 320
-                normQuery.isNotEmpty() && normTitle.contains(normQuery) -> 240
-                queryTokens.isNotEmpty() && queryTokens.all { combinedNorm.contains(it) } -> 160
+                normTitle == normQuery && normQuery.isNotEmpty() -> 500
+                allTokensMatched && titleMatchesWithoutArtist -> 460
+                normTitle.startsWith(normQuery) && normQuery.isNotEmpty() -> 350
+                normQuery.isNotEmpty() && normTitle.contains(normQuery) -> 250
+                allTokensMatched -> 195
                 else -> queryTokens.count { combinedNorm.contains(it) } * 32
             }
 
-            if (entry.isTopResult && entry.videoType != "MUSIC_VIDEO_TYPE_ATV") score += 110
+            if (entry.isTopResult && entry.videoType != "MUSIC_VIDEO_TYPE_ATV") score += 170
             score += when (entry.videoType) {
                 "MUSIC_VIDEO_TYPE_OMV" -> 125
                 "MUSIC_VIDEO_TYPE_UGC" -> 20
@@ -1177,24 +1220,32 @@ class InnerTubeSearchCoordinator(
                 compareByDescending<IndexedValue<ParsedTrackEntry>> { (_, entry) ->
                     val rawTitle = entry.track.title.lowercase()
                     val normTitle = normalizeSearchMatch(entry.track.title)
-                    val combined = "$normTitle ${normalizeSearchMatch(entry.track.artistName)}"
+                    val normArtist = normalizeSearchMatch(entry.track.artistName)
+                    val combined = "$normTitle $normArtist".trim()
+                    val allTokensMatched = queryTokens.isNotEmpty() && queryTokens.all { combined.contains(it) }
+                    val artistTokensMatched = queryTokens.count { normArtist.contains(it) }
+                    val titleMatchesWithoutArtist = if (artistTokensMatched > 0 && normArtist.isNotBlank()) {
+                        val remainingQuery = queryTokens.filterNot { normArtist.contains(it) }.joinToString(" ")
+                        remainingQuery.isNotBlank() && (normTitle == remainingQuery || normTitle.startsWith(remainingQuery))
+                    } else false
 
                     var score = when {
-                        normTitle == normQuery && normQuery.isNotEmpty() -> 420
-                        normTitle.startsWith(normQuery) && normQuery.isNotEmpty() -> 320
-                        normQuery.isNotEmpty() && normTitle.contains(normQuery) -> 220
-                        queryTokens.isNotEmpty() && queryTokens.all { combined.contains(it) } -> 150
+                        normTitle == normQuery && normQuery.isNotEmpty() -> 500
+                        allTokensMatched && titleMatchesWithoutArtist -> 460
+                        normTitle.startsWith(normQuery) && normQuery.isNotEmpty() -> 350
+                        normQuery.isNotEmpty() && normTitle.contains(normQuery) -> 240
+                        allTokensMatched -> 195
                         else -> queryTokens.count { combined.contains(it) } * 35
                     }
-                    if (entry.isTopResult && entry.videoType != "MUSIC_VIDEO_TYPE_UGC") score += 110
+                    if (entry.isTopResult && entry.videoType != "MUSIC_VIDEO_TYPE_UGC") score += 185
                     score += when (entry.videoType) {
-                        "MUSIC_VIDEO_TYPE_ATV" -> 95
-                        "MUSIC_VIDEO_TYPE_OMV" -> 35
-                        "MUSIC_VIDEO_TYPE_UGC" -> -70
-                        else -> 0
+                        "MUSIC_VIDEO_TYPE_ATV" -> 145
+                        "MUSIC_VIDEO_TYPE_OMV" -> 40
+                        "MUSIC_VIDEO_TYPE_UGC" -> -110
+                        else -> if (!entry.track.isVideo) 25 else 0
                     }
-                    if (entry.isAutoGeneratedOrTopic || entry.isOfficialChannel || !entry.track.artistId.isNullOrBlank()) score += 50
-                    if (entry.playCountEstimate > 0L) score += (kotlin.math.log10(entry.playCountEstimate.toDouble()) * 13.0).toInt().coerceIn(0, 120)
+                    if (entry.isAutoGeneratedOrTopic || entry.isOfficialChannel || !entry.track.artistId.isNullOrBlank()) score += 75
+                    if (entry.playCountEstimate > 0L) score += (kotlin.math.log10(entry.playCountEstimate.toDouble()) * 14.0).toInt().coerceIn(0, 135)
 
                     if (!wantsRemixOrCover && (rawTitle.contains("cover") || rawTitle.contains("remix") ||
                             rawTitle.contains("karaoke") || rawTitle.contains("instrumental") ||
@@ -1202,14 +1253,14 @@ class InnerTubeSearchCoordinator(
                             rawTitle.contains("tribute") || rawTitle.contains("acoustic") ||
                             rawTitle.contains("parody") || rawTitle.contains("ringtone") ||
                             rawTitle.contains("lofi") || rawTitle.contains("lo-fi"))
-                    ) score -= 130
+                    ) score -= 240
                     if (!wantsSpeedEdit && (rawTitle.contains("slowed") || rawTitle.contains("reverb") ||
                             rawTitle.contains("sped up") || rawTitle.contains("speed up") ||
                             rawTitle.contains("nightcore") || rawTitle.contains("8d") || rawTitle.contains("bass boosted"))
-                    ) score -= 130
-                    if (!wantsLyrics && rawTitle.contains("lyric")) score -= 50
-                    if (!wantsLive && (rawTitle.contains(" live") || rawTitle.contains("(live"))) score -= 40
-                    if (entry.track.durationMs in 1L..44_999L && !wantsSpeedEdit) score -= 90
+                    ) score -= 240
+                    if (!wantsLyrics && rawTitle.contains("lyric")) score -= 65
+                    if (!wantsLive && (rawTitle.contains(" live") || rawTitle.contains("(live"))) score -= 50
+                    if (entry.track.durationMs in 1L..44_999L && !wantsSpeedEdit) score -= 110
                     score
                 }.thenBy { it.index }
             ).map { it.value.track }.distinctBy { it.id }
@@ -1279,7 +1330,7 @@ class InnerTubeSearchCoordinator(
             if (!candidate.isNullOrBlank() && !isDescriptorOrPlayCountSegment(candidate)) albumName = candidate
         }
 
-        val resolvedArtist = artistName?.takeIf { it.isNotBlank() } ?: return null
+        val resolvedArtist = artistName?.takeIf { it.isNotBlank() } ?: "YouTube Music"
         val extractedCover = extractHighResThumbnail(renderer)
         val coverUrl = extractedCover ?: if (forceVideo || descriptorWasVideo) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else null
         val lowerArtist = resolvedArtist.lowercase()

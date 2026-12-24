@@ -33,6 +33,7 @@ import androidx.compose.ui.zIndex
 import com.echo.musicplayer.settings.EchoPreferencesManager
 import com.echo.musicplayer.ui.image.ArtworkCache
 import com.echo.musicplayer.ui.theme.EchoBackground
+import com.echo.musicplayer.ui.theme.LocalAppGlassSurface
 import com.echo.musicplayer.ui.theme.echoScreenBackgroundColor
 
 /**
@@ -69,18 +70,32 @@ fun EchoHeroFadeGridScaffold(
                 } else null
             )
         }
+        val isTranslucentShell = LocalAppGlassSurface.current.isTranslucentShell
+        val screenBgColor = echoScreenBackgroundColor()
         val effectiveRatio = if (coverArtworkKey.isNotBlank()) {
-            (resolvedRatio ?: 0.76f).coerceIn(0.56f, 0.85f)
+            (resolvedRatio ?: 0.64f).coerceIn(0.52f, 0.94f)
         } else {
-            0.85f
+            0.76f
         }
-        val proportionalHeroCap = (windowInfo.windowHeightDp * if (windowInfo.isTablet) 0.40f else 0.38f)
-            .coerceIn(210.dp, if (windowInfo.isTablet) 400.dp else 360.dp)
-        val heroHeightDp = if (coverArtworkKey.isNotBlank()) {
-            minOf(containerWidth / effectiveRatio, proportionalHeroCap)
+        val minHeroDp = when {
+            windowInfo.isLandscape && !windowInfo.isTablet -> 230.dp.sdp
+            windowInfo.isTablet -> 360.dp.sdp
+            else -> minOf(440.dp.sdp, windowInfo.windowHeightDp * 0.52f)
+        }
+        val maxHeroDp = when {
+            windowInfo.isLandscape && !windowInfo.isTablet ->
+                (windowInfo.windowHeightDp * 0.66f).coerceIn(230.dp.sdp, 360.dp.sdp)
+            windowInfo.isTablet ->
+                minOf(620.dp.sdp, windowInfo.windowHeightDp * 0.64f)
+            else ->
+                (windowInfo.windowHeightDp * 0.76f).coerceAtLeast(minHeroDp)
+        }.coerceAtLeast(minHeroDp)
+        val rawHeroHeight = if (coverArtworkKey.isNotBlank()) {
+            containerWidth / effectiveRatio
         } else {
-            minOf(320.dp.sdp, proportionalHeroCap)
+            480.dp.sdp
         }
+        val heroHeightDp = rawHeroHeight.coerceIn(minHeroDp, maxHeroDp)
         val heroHeightPx = with(density) { heroHeightDp.toPx() }
         val isHeroVisible by remember(listState) {
             derivedStateOf { listState.firstVisibleItemIndex == 0 }
@@ -131,11 +146,39 @@ fun EchoHeroFadeGridScaffold(
                         )
                     )
             )
+
+            // Bottom-up dark contrast scrim behind title, metadata, and Shuffle/Play controls
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heroHeightDp * 0.42f)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        if (isTranslucentShell) {
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.28f to Color(0xFF141213).copy(alpha = 0.22f),
+                                0.56f to Color(0xFF141213).copy(alpha = 0.62f),
+                                0.84f to Color(0xFF141213).copy(alpha = 0.78f),
+                                0.94f to Color(0xFF141213).copy(alpha = 0.40f),
+                                1.0f to Color.Transparent
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.28f to Color(0xFF141213).copy(alpha = 0.24f),
+                                0.56f to Color(0xFF141213).copy(alpha = 0.64f),
+                                0.84f to Color(0xFF141213).copy(alpha = 0.84f),
+                                1.0f to screenBgColor
+                            )
+                        }
+                    )
+            )
         }
 
         val showBackgroundGrid by EchoPreferencesManager.instance.showBackgroundGrid.collectAsState()
 
-        // Layer 1: Continuous Grid Overlay hidden over upper ~85% of cover, revealing smoothly over bottom ~15%
+        // Layer 1: Continuous Grid Overlay hidden over upper ~88% of cover, revealing smoothly over bottom ~12%
         if (showBackgroundGrid) {
             GridMeshBackground(
                 modifier = Modifier
@@ -152,7 +195,7 @@ fun EchoHeroFadeGridScaffold(
                         val heroBottomPx = heroHeightPx - heroOffsetPx
                         drawContent()
                         if (heroBottomPx > 0f) {
-                            val revealSpan = (heroHeightPx * 0.15f).coerceAtLeast(1f)
+                            val revealSpan = (heroHeightPx * 0.12f).coerceAtLeast(1f)
                             val revealStartY = heroBottomPx - revealSpan
                             val endFrac = (heroBottomPx / h).coerceIn(0f, 1f)
                             val maskBrush = if (revealStartY >= 0f) {

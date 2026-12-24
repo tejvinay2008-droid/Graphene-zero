@@ -70,12 +70,12 @@ actual suspend fun blurBitmapForBackdrop(
         } else {
             raw
         }
-        val maxDim = 112
+        val maxDim = 180
         val aspect = readable.width.toFloat() / readable.height.coerceAtLeast(1).toFloat()
-        val targetW = if (aspect >= 1f) maxDim else (maxDim * aspect).roundToInt().coerceAtLeast(32)
-        val targetH = if (aspect >= 1f) (maxDim / aspect).roundToInt().coerceAtLeast(32) else maxDim
+        val targetW = if (aspect >= 1f) maxDim else (maxDim * aspect).roundToInt().coerceAtLeast(48)
+        val targetH = if (aspect >= 1f) (maxDim / aspect).roundToInt().coerceAtLeast(48) else maxDim
         val small = Bitmap.createScaledBitmap(readable, targetW, targetH, true)
-        val blurRadius = (radiusPx / 6f).roundToInt().coerceIn(6, 22)
+        val blurRadius = (radiusPx / 6f).roundToInt().coerceIn(2, 6)
         val out = fastBoxBlurBitmap(small, blurRadius)
         if (readable !== raw && !readable.isRecycled) readable.recycle()
         if (small !== out && !small.isRecycled) small.recycle()

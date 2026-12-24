@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -112,6 +113,9 @@ fun EchoHomeSearchContent(
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
+    DisposableEffect(Unit) {
+        onDispose { dismissKeyboard() }
+    }
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
@@ -181,7 +185,7 @@ fun EchoHomeSearchContent(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(top = 4.dp.sdp, bottom = 92.dp.sdp + navBottomPadding)
+                contentPadding = PaddingValues(top = 4.dp.sdp, bottom = 112.dp.sdp + navBottomPadding)
             ) {
                 when {
                     trimmedQuery.isEmpty() -> {
@@ -338,6 +342,7 @@ fun EchoHomeSearchContent(
                                                 .clip(RoundedCornerShape(12.dp.sdp))
                                                 .background(if (isFollowed) EchoSurfaceVariant else EchoTextPrimary)
                                                 .clickable {
+                                                    dismissKeyboard()
                                                     val nowFollowed = repository.toggleFollowOnlineArtist(artist)
                                                     PlatformStorage.showToast(
                                                         if (nowFollowed) "Following ${artist.name}" else "Unfollowed ${artist.name}"
@@ -543,8 +548,8 @@ fun EchoSearchFrostBlurBackdrop(
                 fallbackSecondary = currentTrack.secondaryColor,
                 isVideoActive = false,
                 enableLiveVideoSampling = false,
-                blurRadiusPx = 92f,
-                frostedVeilAlpha = 0.25f,
+                blurRadiusPx = 26f,
+                frostedVeilAlpha = 0.16f,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -573,9 +578,9 @@ fun EchoReusableHomeSearchOverlay(
     onOpenNowPlaying: () -> Unit,
     onCloseSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    searchController: ScopedOnlineSearchController = rememberScopedOnlineSearchController(SearchContextScope.ALL),
     repository: MusicRepository = MusicRepository.instance
 ) {
-    val searchController = rememberScopedOnlineSearchController(SearchContextScope.ALL)
     val onlineActionState = rememberEchoOnlineActionState(
         onOpenNowPlaying = onOpenNowPlaying,
         repository = repository

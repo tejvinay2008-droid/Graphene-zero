@@ -173,6 +173,15 @@ class InnerTubeClientManager(
             .build()
     }
 
+    internal val searchApiClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .connectTimeout(3000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(5000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .writeTimeout(3000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .callTimeout(5500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private val visitorMutex = Mutex()
     @Volatile
     internal var cachedVisitorData: String? = null
@@ -518,6 +527,9 @@ class InnerTubeClientManager(
         }
         put("Content-Type", "application/json; charset=UTF-8")
         put("Accept", "application/json")
+        com.echo.musicplayer.platform.PlatformYouTubeAccountSession
+            .getAuthenticatedInnerTubeHeaders()
+            .forEach { (k, v) -> put(k, v) }
     }
 
     fun normalizedBase(base: String): String =

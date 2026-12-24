@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 import kotlin.math.tanh
 
 /**
- * Custom Media3 PCM spatializer delivering a cinema-like Dolby Atmos surround soundstage
+ * Custom Media3 PCM spatializer delivering a cinema-like 3D surround soundstage
  * purely in software DSP (no system AudioEffect dependencies):
  * - Mid-Side (M/S) stereo width expansion with subtle cross-decorrelated room reflections
  * - Smooth psychoacoustic bass warmth low-shelf (~115 Hz)

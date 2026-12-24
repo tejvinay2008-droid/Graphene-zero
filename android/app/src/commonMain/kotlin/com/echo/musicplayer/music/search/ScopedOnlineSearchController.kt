@@ -308,63 +308,74 @@ class ScopedOnlineSearchController(
         }
 
         try {
-            coroutineScope {
-                when (effectiveFilter) {
-                    SearchFilterType.SONGS, SearchFilterType.ALL -> {
-                        val map = linkedMapOf<ProviderSource, AppResult<SearchPageResult<OnlineTrack>>>()
-                        providers.map { p -> async { p.source to p.searchTracks(trimmedQuery, limit = limit, offset = offset) } }
-                            .awaitAll()
-                            .forEach { (src, res) -> map[src] = res }
-                        val (items, more) = pickYtmPriority(map)
-                        tracksOut = (tracksOut + items).distinctBy { it.stableCompositeId }
-                        hasMoreAny = more
-                    }
+            val ytmProvider = providers.firstOrNull { it.source == ProviderSource.YOUTUBE_MUSIC }
+            val fallbackProviders = providers.filter { it.source != ProviderSource.YOUTUBE_MUSIC }
 
-                    SearchFilterType.VIDEOS -> {
-                        val map = linkedMapOf<ProviderSource, AppResult<SearchPageResult<OnlineTrack>>>()
-                        providers.map { p -> async { p.source to p.searchVideos(trimmedQuery, limit = limit, offset = offset) } }
-                            .awaitAll()
-                            .forEach { (src, res) -> map[src] = res }
-                        val (items, more) = pickYtmPriority(map)
-                        val hydrated = items.map { item ->
-                            val cleanArt = item.artworkUrl?.takeIf { it.isNotBlank() }
-                                ?: "https://i.ytimg.com/vi/${item.id}/hqdefault.jpg"
-                            if (item.isVideo && !item.artworkUrl.isNullOrBlank()) item
-                            else item.copy(isVideo = true, artworkUrl = cleanArt)
+            suspend fun <T> runPrioritySearch(
+                block: suspend (com.echo.musicplayer.music.providers.MusicProvider) -> AppResult<SearchPageResult<T>>
+            ): Pair<List<T>, Boolean> {
+                val resultsByProvider = linkedMapOf<ProviderSource, AppResult<SearchPageResult<T>>>()
+                if (ytmProvider != null) {
+                    val ytmRes = block(ytmProvider)
+                    resultsByProvider[ProviderSource.YOUTUBE_MUSIC] = ytmRes
+                    if (ytmRes is AppResult.Success && ytmRes.data.items.isNotEmpty()) {
+                        return ytmRes.data.items to ytmRes.data.hasMore
+                    }
+                    val ytmOffline = (ytmRes as? AppResult.Error)?.error is com.echo.musicplayer.core.NetworkError.Offline
+                    if (ytmOffline) {
+                        errMsg = (ytmRes as AppResult.Error).error.userMessage
+                        return emptyList<T>() to false
+                    }
+                }
+                if (fallbackProviders.isNotEmpty()) {
+                    coroutineScope {
+                        fallbackProviders.map { p ->
+                            async {
+                                p.source to withTimeoutOrNull(3_000L) { block(p) }
+                            }
+                        }.awaitAll().forEach { (src, res) ->
+                            if (res != null) resultsByProvider[src] = res
                         }
-                        tracksOut = (tracksOut + hydrated).distinctBy { it.stableCompositeId }
-                        hasMoreAny = more
                     }
+                }
+                return pickYtmPriority(resultsByProvider)
+            }
 
-                    SearchFilterType.ARTISTS -> {
-                        val map = linkedMapOf<ProviderSource, AppResult<SearchPageResult<OnlineArtist>>>()
-                        providers.map { p -> async { p.source to p.searchArtists(trimmedQuery, limit = limit, offset = offset) } }
-                            .awaitAll()
-                            .forEach { (src, res) -> map[src] = res }
-                        val (items, more) = pickYtmPriority(map)
-                        artistsOut = (artistsOut + items).distinctBy { it.stableCompositeId }
-                        hasMoreAny = more
-                    }
+            when (effectiveFilter) {
+                SearchFilterType.SONGS, SearchFilterType.ALL -> {
+                    val (items, more) = runPrioritySearch { p -> p.searchTracks(trimmedQuery, limit = limit, offset = offset) }
+                    tracksOut = (tracksOut + items).distinctBy { it.stableCompositeId }
+                    hasMoreAny = more
+                }
 
-                    SearchFilterType.ALBUMS -> {
-                        val map = linkedMapOf<ProviderSource, AppResult<SearchPageResult<OnlineAlbum>>>()
-                        providers.map { p -> async { p.source to p.searchAlbums(trimmedQuery, limit = limit, offset = offset) } }
-                            .awaitAll()
-                            .forEach { (src, res) -> map[src] = res }
-                        val (items, more) = pickYtmPriority(map)
-                        albumsOut = (albumsOut + items).distinctBy { it.stableCompositeId }
-                        hasMoreAny = more
+                SearchFilterType.VIDEOS -> {
+                    val (items, more) = runPrioritySearch { p -> p.searchVideos(trimmedQuery, limit = limit, offset = offset) }
+                    val hydrated = items.map { item ->
+                        val cleanArt = item.artworkUrl?.takeIf { it.isNotBlank() }
+                            ?: "https://i.ytimg.com/vi/${item.id}/hqdefault.jpg"
+                        if (item.isVideo && !item.artworkUrl.isNullOrBlank()) item
+                        else item.copy(isVideo = true, artworkUrl = cleanArt)
                     }
+                    tracksOut = (tracksOut + hydrated).distinctBy { it.stableCompositeId }
+                    hasMoreAny = more
+                }
 
-                    SearchFilterType.PLAYLISTS -> {
-                        val map = linkedMapOf<ProviderSource, AppResult<SearchPageResult<OnlinePlaylist>>>()
-                        providers.map { p -> async { p.source to p.searchPlaylists(trimmedQuery, limit = limit, offset = offset) } }
-                            .awaitAll()
-                            .forEach { (src, res) -> map[src] = res }
-                        val (items, more) = pickYtmPriority(map)
-                        playlistsOut = (playlistsOut + items).distinctBy { it.stableCompositeId }
-                        hasMoreAny = more
-                    }
+                SearchFilterType.ARTISTS -> {
+                    val (items, more) = runPrioritySearch { p -> p.searchArtists(trimmedQuery, limit = limit, offset = offset) }
+                    artistsOut = (artistsOut + items).distinctBy { it.stableCompositeId }
+                    hasMoreAny = more
+                }
+
+                SearchFilterType.ALBUMS -> {
+                    val (items, more) = runPrioritySearch { p -> p.searchAlbums(trimmedQuery, limit = limit, offset = offset) }
+                    albumsOut = (albumsOut + items).distinctBy { it.stableCompositeId }
+                    hasMoreAny = more
+                }
+
+                SearchFilterType.PLAYLISTS -> {
+                    val (items, more) = runPrioritySearch { p -> p.searchPlaylists(trimmedQuery, limit = limit, offset = offset) }
+                    playlistsOut = (playlistsOut + items).distinctBy { it.stableCompositeId }
+                    hasMoreAny = more
                 }
             }
         } catch (c: CancellationException) {

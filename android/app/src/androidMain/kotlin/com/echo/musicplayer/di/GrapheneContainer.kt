@@ -76,9 +76,12 @@ object GrapheneContainer {
     private var poWarmupJob: Job? = null
 
     fun init(context: Context) {
+        val appCtx = context.applicationContext
         if (appContext == null) {
-            appContext = context.applicationContext
+            appContext = appCtx
         }
+        com.echo.musicplayer.platform.PlatformStorage.init(appCtx.filesDir, appCtx)
+        com.echo.musicplayer.settings.EchoPreferencesManager.instance.reloadPersistedPreferences()
         com.echo.musicplayer.ui.image.PlatformArtworkCache.configureMemoryBudget(requireContext())
         GrapheneBuildConfig.isDeveloperBuild = com.echo.musicplayer.BuildConfig.ENABLE_PROVIDER_DIAGNOSTICS
     }

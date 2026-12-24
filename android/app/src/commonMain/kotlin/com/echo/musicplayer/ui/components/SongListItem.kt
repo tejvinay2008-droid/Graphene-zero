@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,6 +42,7 @@ import com.echo.musicplayer.ui.theme.EchoOriginalBorder
 import com.echo.musicplayer.ui.theme.EchoOriginalControlTint
 import com.echo.musicplayer.ui.theme.EchoOriginalTextPrimary
 import com.echo.musicplayer.ui.theme.EchoOriginalTextSecondary
+import com.echo.musicplayer.ui.theme.EchoFontFamily
 import com.echo.musicplayer.ui.theme.EchoSurfaceVariant
 import com.echo.musicplayer.ui.theme.LocalAppGlassSurface
 import com.echo.musicplayer.ui.theme.getFontFamilyFor
@@ -139,6 +141,7 @@ fun SongListItem(
                     text = track.title,
                     fontFamily = getFontFamilyFor(track.title),
                     fontSize = titleFontSize,
+                    lineHeight = titleFontSize * 1.28f,
                     fontWeight = FontWeight.Bold,
                     color = titleColor,
                     maxLines = 1,
@@ -192,6 +195,7 @@ fun SongListItem(
                 val formattedDuration = formatDuration(track.durationSeconds)
                 Text(
                     text = formattedDuration,
+                    style = TextStyle(fontFamily = EchoFontFamily, fontFeatureSettings = "tnum"),
                     fontSize = durationFontSize,
                     fontWeight = FontWeight.Bold,
                     color = controlTint

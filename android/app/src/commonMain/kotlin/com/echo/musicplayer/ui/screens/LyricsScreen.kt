@@ -45,14 +45,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.echo.musicplayer.lyrics.repository.LyricsRepository
 import com.echo.musicplayer.model.Track
 import com.echo.musicplayer.model.formatSeconds
-import com.echo.musicplayer.platform.echoFrostBlur
 import com.echo.musicplayer.ui.components.GridMeshBackground
+import com.echo.musicplayer.ui.theme.EchoFontFamily
 import com.echo.musicplayer.ui.components.ManualLyricsSheet
 import com.echo.musicplayer.ui.components.MusicArtwork
 import com.echo.musicplayer.ui.theme.EchoBackground
@@ -232,41 +234,7 @@ fun LyricsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (trackLyrics?.isSynchronized == true) s.syncedTimeTags else s.plainLyrics,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = EchoTextSecondary,
-                            letterSpacing = 0.5.sp
-                        )
-
-                        val completeness = trackLyrics?.completeness ?: com.echo.musicplayer.lyrics.model.LyricsCompleteness.COMPLETE
-                        val compText = when (completeness) {
-                            com.echo.musicplayer.lyrics.model.LyricsCompleteness.COMPLETE -> "✓ ${s.completeLyrics}"
-                            com.echo.musicplayer.lyrics.model.LyricsCompleteness.PARTIAL -> "⚠️ ${s.partialLyrics}"
-                            com.echo.musicplayer.lyrics.model.LyricsCompleteness.UNAVAILABLE -> "✕ ${s.unavailable}"
-                        }
-                        val compColor = when (completeness) {
-                            com.echo.musicplayer.lyrics.model.LyricsCompleteness.COMPLETE -> Color(0xFF4ADE80)
-                            com.echo.musicplayer.lyrics.model.LyricsCompleteness.PARTIAL -> Color(0xFFFBBF24)
-                            com.echo.musicplayer.lyrics.model.LyricsCompleteness.UNAVAILABLE -> Color(0xFFEF4444)
-                        }
-
-                        Text(
-                            text = compText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = compColor
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
 
                 if (lyricList.isEmpty()) {
@@ -307,25 +275,16 @@ fun LyricsScreen(
                                 stiffness = Spring.StiffnessMedium
                             )
                         }
-                        val blurPx by animateFloatAsState(
+                        val lineAlpha by animateFloatAsState(
                             targetValue = when {
-                                !shouldFrost -> 0f
-                                dist <= 1 -> 5.5f
-                                dist == 2 -> 9.0f
-                                else -> 12.0f
+                                isActive -> 1f
+                                !shouldFrost -> 0.88f
+                                dist <= 1 -> 0.70f
+                                dist == 2 -> 0.62f
+                                else -> 0.56f
                             },
                             animationSpec = frostSpring,
-                            label = "screenLyricBlurPx"
-                        )
-                        val frostAlpha by animateFloatAsState(
-                            targetValue = when {
-                                !shouldFrost -> 1f
-                                dist <= 1 -> 0.72f
-                                dist == 2 -> 0.56f
-                                else -> 0.44f
-                            },
-                            animationSpec = frostSpring,
-                            label = "screenLyricFrostAlpha"
+                            label = "screenLyricAlpha"
                         )
                         val rowInteraction = remember { MutableInteractionSource() }
 
@@ -333,10 +292,7 @@ fun LyricsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .echoFrostBlur(
-                                    blurRadiusPx = blurPx,
-                                    frostedAlpha = frostAlpha
-                                )
+                                .graphicsLayer { alpha = lineAlpha }
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (isActive) EchoSurfaceVariant else EchoSurface.copy(alpha = 0.5f))
                                 .combinedClickable(
@@ -353,6 +309,7 @@ fun LyricsScreen(
                         ) {
                         Text(
                             text = formatSeconds(line.timestampSeconds),
+                            style = TextStyle(fontFamily = EchoFontFamily, fontFeatureSettings = "tnum"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isActive) EchoTextPrimary else EchoTextMuted,

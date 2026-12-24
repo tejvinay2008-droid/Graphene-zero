@@ -458,9 +458,9 @@ fun FrostBlurStageBackdrop(
         val displayBitmap = preBlurredBitmap ?: backdropBitmap
         if (displayBitmap != null) {
             val activeBlurRadius = if (preBlurredBitmap != null) {
-                (safeBlurRadius * 0.25f).coerceIn(1f, 24f)
+                (safeBlurRadius * 0.22f).coerceIn(4f, 12f)
             } else {
-                safeBlurRadius.coerceIn(1f, 64f)
+                safeBlurRadius.coerceIn(10f, 24f)
             }
             Image(
                 bitmap = displayBitmap,
@@ -470,7 +470,7 @@ fun FrostBlurStageBackdrop(
                     .fillMaxSize()
                     .echoFrostBlur(
                         blurRadiusPx = activeBlurRadius,
-                        frostedAlpha = if (amplifyAmbientDiffusion) 0.88f else 0.82f
+                        frostedAlpha = if (amplifyAmbientDiffusion) 0.94f else 0.90f
                     )
             )
         } else {
@@ -480,8 +480,8 @@ fun FrostBlurStageBackdrop(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                animatedPrimary.copy(alpha = 0.65f),
-                                animatedSecondary.copy(alpha = 0.78f),
+                                animatedPrimary.copy(alpha = 0.72f),
+                                animatedSecondary.copy(alpha = 0.80f),
                                 frostBaseColor
                             )
                         )
@@ -489,15 +489,15 @@ fun FrostBlurStageBackdrop(
             )
         }
 
-        // Subtle cool frosted glass mist + legibility contrast scrim
+        // Subtle cool frosted glass mist + legibility contrast scrim without washing out artwork
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = 0.08f),
-                        0.32f to Color(0xFF1F1B22).copy(alpha = frostedVeilAlpha),
-                        1.0f to Color(0xFF110F14).copy(alpha = (frostedVeilAlpha + 0.24f).coerceAtMost(0.86f))
+                        0.0f to Color.White.copy(alpha = 0.05f),
+                        0.38f to Color(0xFF19161B).copy(alpha = frostedVeilAlpha.coerceAtMost(0.32f)),
+                        1.0f to Color(0xFF121015).copy(alpha = (frostedVeilAlpha + 0.12f).coerceAtMost(0.46f))
                     )
                 )
         )

@@ -24,7 +24,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.RawResourceDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -52,8 +51,6 @@ actual fun PlatformVideoCoverSurface(
 
     val parsedUri = remember(videoUri) {
         when {
-            videoUri == PREVIEW_URI_SPATIAL_AUDIO_VIDEO ->
-                RawResourceDataSource.buildRawResourceUri(R.raw.spatial_audio_preview)
             videoUri.startsWith("/") -> Uri.fromFile(File(videoUri))
             else -> Uri.parse(videoUri)
         }

@@ -52,6 +52,7 @@ import com.echo.musicplayer.ui.image.GrapheneCoverMedia
 import com.echo.musicplayer.ui.image.detectCoverMediaType
 import com.echo.musicplayer.ui.theme.EchoBackground
 import com.echo.musicplayer.ui.theme.LocalAppGlassSurface
+import com.echo.musicplayer.ui.theme.echoScreenBackgroundColor
 
 @Composable
 fun MusicArtwork(
@@ -833,10 +834,9 @@ fun PlaylistArtwork(
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.White,
-                        0.46f to Color.White,
-                        0.66f to Color.White.copy(alpha = 0.66f),
-                        0.82f to Color.White.copy(alpha = 0.28f),
-                        0.93f to Color.White.copy(alpha = 0.08f),
+                        0.84f to Color.White,
+                        0.91f to Color.White.copy(alpha = 0.58f),
+                        0.97f to Color.White.copy(alpha = 0.18f),
                         1.0f to Color.Transparent
                     ),
                     blendMode = BlendMode.DstIn
@@ -913,17 +913,17 @@ fun PlaylistArtwork(
                 )
             }
             if (showBottomFade && !isTranslucentShell) {
+                val screenBg = echoScreenBackgroundColor()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.46f to Color.Transparent,
-                                0.66f to EchoBackground.copy(alpha = 0.34f),
-                                0.82f to EchoBackground.copy(alpha = 0.72f),
-                                0.93f to EchoBackground.copy(alpha = 0.92f),
-                                1.0f to EchoBackground
+                                0.82f to Color.Transparent,
+                                0.89f to screenBg.copy(alpha = 0.36f),
+                                0.95f to screenBg.copy(alpha = 0.74f),
+                                1.0f to screenBg
                             )
                         )
                 )

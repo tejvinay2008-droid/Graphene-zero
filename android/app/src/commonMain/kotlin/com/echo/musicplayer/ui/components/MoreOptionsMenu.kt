@@ -92,6 +92,7 @@ fun MoreOptionsMenu(
     onPlayNext: () -> Unit,
     onAddToQueue: (() -> Unit)? = null,
     onRemoveFromQueue: (() -> Unit)? = null,
+    onRemoveFromHistory: (() -> Unit)? = null,
     onAddToPlaylist: () -> Unit,
     onToggleFavorite: () -> Unit,
     onWatchVideo: (() -> Unit)? = null,
@@ -278,6 +279,18 @@ fun MoreOptionsMenu(
                     subtitle = "Drop this track from the active queue",
                     onClick = {
                         onRemoveFromQueue()
+                        onDismiss()
+                    }
+                )
+            }
+
+            if (onRemoveFromHistory != null) {
+                MenuActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    title = "Remove from History",
+                    subtitle = "Remove this track from listening history",
+                    onClick = {
+                        onRemoveFromHistory()
                         onDismiss()
                     }
                 )

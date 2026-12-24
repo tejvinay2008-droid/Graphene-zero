@@ -89,7 +89,8 @@ data class HistoryItem(
     val track: Track,
     val timeLabel: String,
     val dateCategory: String,
-    val playCount: Int = 1
+    val playCount: Int = 1,
+    val playedAtMs: Long = 0L
 )
 
 data class LyricLine(

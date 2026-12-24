@@ -14,3 +14,13 @@ actual fun AnimatedGifArtwork(
     modifier: Modifier,
     onIntrinsicRatioResolved: ((Float) -> Unit)?
 ): Boolean = false
+
+@Composable
+actual fun PlatformBundledImageAsset(
+    assetUri: String,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    alignment: Alignment,
+    modifier: Modifier,
+    onIntrinsicRatioResolved: ((Float) -> Unit)?
+): Boolean = false

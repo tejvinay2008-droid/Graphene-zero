@@ -54,9 +54,9 @@ fun EchoTheme(
         )
         AppStyleMode.FROST_GLASS_THEME -> AppGlassSurfaceStyle(
             appStyleMode = AppStyleMode.FROST_GLASS_THEME,
-            cardColor = Color(0xFF2D2328).copy(alpha = 0.58f),
-            cardVariantColor = Color(0xFF382E33).copy(alpha = 0.52f),
-            cardBorderColor = Color.White.copy(alpha = 0.14f),
+            cardColor = Color(0xFF2D2328).copy(alpha = 0.54f),
+            cardVariantColor = Color(0xFF382E33).copy(alpha = 0.48f),
+            cardBorderColor = Color.White.copy(alpha = 0.16f),
             dividerColor = Color.White.copy(alpha = 0.16f),
             isTranslucentShell = true,
             hasReactiveStageBackdrop = true

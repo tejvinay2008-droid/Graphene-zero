@@ -6,8 +6,8 @@ enum class CoverMediaType {
     VIDEO
 }
 
-const val PREVIEW_URI_SPATIAL_AUDIO_VIDEO = "graphene-asset://raw/spatial_audio_preview.mp4"
-const val PREVIEW_URI_DOLBY_ATMOS_GIF = "graphene-asset://drawable/dolby_atmos_preview.gif"
+const val PREVIEW_URI_SPATIAL_AUDIO_GIF = "graphene-asset://drawable/spatial_audio_preview.gif"
+const val PREVIEW_URI_LOSSLESS_AUDIO_GIF = "graphene-asset://drawable/lossless_audio_preview.gif"
 
 data class PickedCoverMedia(
     val stagedFilePath: String? = null,

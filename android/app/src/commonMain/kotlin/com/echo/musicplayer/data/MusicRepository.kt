@@ -217,6 +217,10 @@ class MusicRepository(
     private val KEY_LAST_QUALIFIED_LISTEN_ID = "echo_last_qualified_listen_id_v1"
     private val KEY_REC_CACHE_EPOCH_V1 = "echo_rec_cache_epoch_v1"
     private val KEY_REC_CACHE_TRACKS_V1 = "echo_rec_cache_tracks_v1"
+    private val KEY_RECAP_EVENTS = "echo_recap_play_events_v1"
+
+    private val _recapEvents = MutableStateFlow<List<com.echo.musicplayer.recap.RecapPlayEvent>>(emptyList())
+    val recapEvents: StateFlow<List<com.echo.musicplayer.recap.RecapPlayEvent>> = _recapEvents.asStateFlow()
 
     private val _userAlbums = mutableListOf<Album>()
     private val _hiddenAlbumKeys = mutableSetOf<String>()
@@ -456,6 +460,7 @@ class MusicRepository(
                 loadPersistedOriginalTrackMeta()
                 loadPersistedOverrides()
                 loadPersistedPlayStats()
+                loadPersistedRecapEvents()
                 loadPersistedHomeRecOrder()
                 loadPersistedSavedSongs()
                 loadPersistedOnlinePlayedTracks()
@@ -1598,6 +1603,16 @@ class MusicRepository(
         _trackLastPlayedAtMs[track.id] = nowMs
         persistPlayStats()
 
+        // Append timestamped recap event (capped at 2,500 most recent entries)
+        val durationSec = track.durationSeconds.coerceAtLeast(30)
+        val updatedEvents = (_recapEvents.value + com.echo.musicplayer.recap.RecapPlayEvent(
+            trackId = track.id,
+            playedAtMs = nowMs,
+            durationSec = durationSec
+        )).takeLast(2500)
+        _recapEvents.value = updatedEvents
+        persistRecapEvents(updatedEvents)
+
         // Retain online/played track metadata across sessions for Home Recommendations & History
         _onlinePlayedTracks.remove(track.id)
         _onlinePlayedTracks[track.id] = track
@@ -1611,7 +1626,8 @@ class MusicRepository(
             track = track,
             timeLabel = "Just now",
             dateCategory = "Today",
-            playCount = newTotal
+            playCount = newTotal,
+            playedAtMs = nowMs
         )
         current.add(0, newItem)
         if (current.size > 100) {
@@ -1622,6 +1638,30 @@ class MusicRepository(
 
         // 3. Re-calculate top tracks reactively
         updateTopTracksState()
+    }
+
+    fun removeFromHistory(trackId: String) {
+        if (trackId.isBlank()) return
+        val current = _history.value
+        val updated = current.filterNot { it.track.id == trackId }
+        if (updated.size != current.size) {
+            _history.value = updated
+            persistHistory()
+        }
+    }
+
+    fun classifyHistoryGroup(playedAtMs: Long, nowMs: Long = com.echo.musicplayer.platform.currentTimeMillis()): String {
+        if (playedAtMs <= 0L) return "Earlier"
+        val dayMs = 86_400_000L
+        val nowDay = nowMs / dayMs
+        val itemDay = playedAtMs / dayMs
+        val diffDays = (nowDay - itemDay).coerceAtLeast(0L)
+        return when {
+            diffDays == 0L -> "Today"
+            diffDays == 1L -> "Yesterday"
+            diffDays in 2L..6L -> "This Week"
+            else -> "Earlier"
+        }
     }
 
     fun clearHistory() {
@@ -1776,11 +1816,46 @@ class MusicRepository(
         _trackPlayCounts.clear()
         _monthlyPlayCounts.clear()
         _customRecommendedOrder.clear()
+        _recapEvents.value = emptyList()
         try {
             com.echo.musicplayer.platform.PlatformStorage.setString(KEY_PLAY_STATS, "")
             com.echo.musicplayer.platform.PlatformStorage.setString(KEY_HOME_REC_ORDER, "")
+            com.echo.musicplayer.platform.PlatformStorage.setString(KEY_RECAP_EVENTS, "")
         } catch (_: Throwable) {}
         updateTopTracksState()
+    }
+
+    private fun loadPersistedRecapEvents() {
+        try {
+            val raw = com.echo.musicplayer.platform.PlatformStorage.getString(KEY_RECAP_EVENTS, "")
+            if (raw.isBlank()) return
+            val parsed = raw.lineSequence()
+                .mapNotNull { line ->
+                    val parts = line.split("\t")
+                    if (parts.size < 3) return@mapNotNull null
+                    val trackId = parts[0].trim()
+                    val ts = parts[1].toLongOrNull() ?: 0L
+                    val dur = parts[2].toIntOrNull()?.coerceAtLeast(30) ?: 180
+                    if (trackId.isNotEmpty() && ts > 0L) {
+                        com.echo.musicplayer.recap.RecapPlayEvent(trackId, ts, dur)
+                    } else null
+                }
+                .toList()
+                .takeLast(2500)
+            _recapEvents.value = parsed
+        } catch (_: Throwable) {}
+    }
+
+    private fun persistRecapEvents(eventsSnapshot: List<com.echo.musicplayer.recap.RecapPlayEvent>) {
+        val tail = eventsSnapshot.takeLast(2500)
+        ioScope.launch {
+            try {
+                val encoded = tail.joinToString("\n") { ev ->
+                    "${ev.trackId.replace("\t", " ")}\t${ev.playedAtMs}\t${ev.durationSec}"
+                }
+                com.echo.musicplayer.platform.PlatformStorage.setString(KEY_RECAP_EVENTS, encoded)
+            } catch (_: Throwable) {}
+        }
     }
 
     /**
@@ -2162,15 +2237,24 @@ class MusicRepository(
                         _favoriteTrackSnapshots.values +
                         _onlineRecommendedTracks.value
                     ).associateBy { it.id }
+                val nowMs = com.echo.musicplayer.platform.currentTimeMillis()
                 val items = trackIds.mapNotNull { tid ->
                     val trk = lookupPool[tid]
                     trk?.let {
+                        val lastMs = _trackLastPlayedAtMs[it.id] ?: 0L
+                        val group = classifyHistoryGroup(lastMs, nowMs)
+                        val formattedTime = if (lastMs > 0L) {
+                            com.echo.musicplayer.platform.formatTimestamp(lastMs).ifBlank { "Recently played" }
+                        } else {
+                            "Recently played"
+                        }
                         HistoryItem(
                             id = "hist_${nextEntityId++}",
                             track = it,
-                            timeLabel = "Recently played",
-                            dateCategory = "Recent",
-                            playCount = _trackPlayCounts[it.id] ?: 1
+                            timeLabel = formattedTime,
+                            dateCategory = group,
+                            playCount = _trackPlayCounts[it.id] ?: 1,
+                            playedAtMs = lastMs
                         )
                     }
                 }
@@ -2520,7 +2604,7 @@ class MusicRepository(
 
     fun ensureKnownTrack(track: Track) {
         if (track.id.isBlank() || track.id == "none") return
-        _onlinePlayedTracks.putIfAbsent(track.id, track)
+        _onlinePlayedTracks.getOrPut(track.id) { track }
     }
 
     private fun resolveTrackForFavorite(trackId: String, fallbackTrack: Track? = null): Track? {

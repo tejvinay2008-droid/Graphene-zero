@@ -151,6 +151,8 @@ class MainActivity : ComponentActivity() {
             openDocumentTreeLauncher = backupFolderPickerLauncher,
             openDocumentLauncher = backupImportFileLauncher
         )
+        com.echo.musicplayer.platform.PlatformRecapExport.init(applicationContext)
+        com.echo.musicplayer.platform.PlatformYouTubeAccountSession.init(applicationContext)
 
         // Register ComponentCallbacks2 to trim RAM image/widget caches under Android 8-17 memory pressure
         com.echo.musicplayer.ui.image.PlatformArtworkCache.configureMemoryBudget(applicationContext)
@@ -272,8 +274,9 @@ class MainActivity : ComponentActivity() {
                 com.echo.musicplayer.ai.network.PlatformHttpClient.appContext = applicationContext
                 com.echo.musicplayer.di.GrapheneContainer.init(applicationContext)
 
-                // Warm preferences and repository singletons off Main thread before mounting EchoApp
+                // Hydrate persisted preferences synchronously on IO after PlatformStorage.init before mounting UI
                 val prefs = com.echo.musicplayer.settings.EchoPreferencesManager.instance
+                prefs.reloadPersistedPreferences()
                 val repo = com.echo.musicplayer.data.MusicRepository.instance
 
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {

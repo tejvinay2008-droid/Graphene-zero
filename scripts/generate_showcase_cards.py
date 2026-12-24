@@ -81,7 +81,7 @@ CARDS_SPEC = [
         "card_08.png",
         "WhatsApp Image 2026-12-16 at 6.32.45 PM.jpeg",
         "Pro Equalizer & DSP",
-        "Interactive 5-band EQ curve with\nSpatial Audio & Dolby Atmos processing",
+        "Interactive 5-band EQ curve with\nSpatial Audio & Lossless Audio DSP",
     ),
     (
         "card_09.png",

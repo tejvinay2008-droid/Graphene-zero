@@ -24,8 +24,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import com.echo.musicplayer.ui.theme.EchoBackground
 import com.echo.musicplayer.ui.theme.LocalAppGlassSurface
+import com.echo.musicplayer.ui.theme.echoScreenBackgroundColor
 
 @Composable
 fun GrapheneCoverMedia(
@@ -108,7 +108,9 @@ fun GrapheneCoverMedia(
     }
 
     val isTranslucentShell = LocalAppGlassSurface.current.isTranslucentShell
-    val fadeContainerModifier = if (showBottomFade && isTranslucentShell) {
+    // Never wrap hardware-backed AndroidView (TextureView) video covers in an offscreen DstIn layer;
+    // keep the full hero edge crisp and apply soft bottom feathering only to image/GIF surfaces near the bottom edge.
+    val fadeContainerModifier = if (showBottomFade && isTranslucentShell && effectiveType != CoverMediaType.VIDEO) {
         modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -116,10 +118,9 @@ fun GrapheneCoverMedia(
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.White,
-                        0.78f to Color.White,
-                        0.85f to Color.White.copy(alpha = 0.72f),
-                        0.92f to Color.White.copy(alpha = 0.32f),
-                        0.97f to Color.White.copy(alpha = 0.08f),
+                        0.86f to Color.White,
+                        0.92f to Color.White.copy(alpha = 0.62f),
+                        0.97f to Color.White.copy(alpha = 0.20f),
                         1.0f to Color.Transparent
                     ),
                     blendMode = BlendMode.DstIn
@@ -159,15 +160,31 @@ fun GrapheneCoverMedia(
             }
 
             cleanUri.isNotEmpty() -> {
-                val renderedGif = AnimatedGifArtwork(
-                    artworkKey = cleanUri,
-                    contentDescription = contentDescription,
-                    contentScale = contentScale,
-                    alignment = alignment,
-                    modifier = Modifier.fillMaxSize(),
-                    onIntrinsicRatioResolved = onIntrinsicRatioResolved
-                )
-                if (!renderedGif) {
+                val renderedBundledImage = if (!isGifArtworkKey(cleanUri) && cleanUri.startsWith("graphene-asset://")) {
+                    PlatformBundledImageAsset(
+                        assetUri = cleanUri,
+                        contentDescription = contentDescription,
+                        contentScale = contentScale,
+                        alignment = alignment,
+                        modifier = Modifier.fillMaxSize(),
+                        onIntrinsicRatioResolved = onIntrinsicRatioResolved
+                    )
+                } else {
+                    false
+                }
+                val renderedGif = if (!renderedBundledImage) {
+                    AnimatedGifArtwork(
+                        artworkKey = cleanUri,
+                        contentDescription = contentDescription,
+                        contentScale = contentScale,
+                        alignment = alignment,
+                        modifier = Modifier.fillMaxSize(),
+                        onIntrinsicRatioResolved = onIntrinsicRatioResolved
+                    )
+                } else {
+                    false
+                }
+                if (!renderedBundledImage && !renderedGif) {
                     val bmp = posterBitmap
                     if (hadImmediateRamHit && bmp != null) {
                         Image(
@@ -205,6 +222,7 @@ fun GrapheneCoverMedia(
         }
 
         if (showBottomFade && !isTranslucentShell) {
+            val screenBg = echoScreenBackgroundColor()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -212,10 +230,10 @@ fun GrapheneCoverMedia(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
                             0.78f to Color.Transparent,
-                            0.85f to EchoBackground.copy(alpha = 0.28f),
-                            0.92f to EchoBackground.copy(alpha = 0.68f),
-                            0.97f to EchoBackground.copy(alpha = 0.92f),
-                            1.0f to EchoBackground
+                            0.85f to screenBg.copy(alpha = 0.28f),
+                            0.92f to screenBg.copy(alpha = 0.68f),
+                            0.97f to screenBg.copy(alpha = 0.92f),
+                            1.0f to screenBg
                         )
                     )
             )

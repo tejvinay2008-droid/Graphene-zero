@@ -43,7 +43,7 @@ object EchoTypography {
         fontFamily = EchoFontFamily,
         fontWeight = FontWeight.Black,
         fontSize = 30.sp,
-        lineHeight = 32.sp,
+        lineHeight = 36.sp,
         letterSpacing = 0.sp,
         color = EchoTextPrimary
     )
@@ -52,7 +52,7 @@ object EchoTypography {
         fontFamily = EchoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 15.5.sp,
-        lineHeight = 20.sp,
+        lineHeight = 21.sp,
         letterSpacing = 0.1.sp,
         color = EchoTextPrimary
     )
@@ -81,6 +81,7 @@ object EchoTypography {
         fontSize = 11.5.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum",
         color = EchoTextPrimary
     )
 
@@ -139,6 +140,13 @@ val Typography = Typography(
         lineHeight = 22.sp,
         letterSpacing = 0.15.sp
     ),
+    titleSmall = TextStyle(
+        fontFamily = EchoFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    ),
     bodyLarge = TextStyle(
         fontFamily = EchoFontFamily,
         fontWeight = FontWeight.Normal,
@@ -173,5 +181,12 @@ val Typography = Typography(
         fontSize = 11.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.5.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = EchoFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.4.sp
     )
 )

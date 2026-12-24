@@ -89,7 +89,7 @@ actual object PlatformAudioEffectManager {
                 "false"
             ) == "true"
             _spatialAudioStatus.value = if (spatialAudioEnabled) {
-                "Dolby Atmos Spatial DSP Active"
+                "Spatial Surround DSP Active"
             } else {
                 "Off"
             }
@@ -356,7 +356,7 @@ actual object PlatformAudioEffectManager {
 
     private fun applySpatialAudioToHardware(sessionId: Int) {
         _spatialAudioStatus.value = if (spatialAudioEnabled) {
-            "Dolby Atmos Spatial DSP Active"
+            "Spatial Surround DSP Active"
         } else {
             "Off"
         }

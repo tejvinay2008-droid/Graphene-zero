@@ -87,9 +87,13 @@ actual fun AnimatedGifArtwork(
     val decodedCover by produceState<DecodedGifCover?>(initialValue = null, key1 = cleanKey) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val isBundledDolbyGif = cleanKey == PREVIEW_URI_DOLBY_ATMOS_GIF
-                if (isBundledDolbyGif && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val source = ImageDecoder.createSource(appContext.resources, R.drawable.dolby_atmos_preview)
+                val bundledDrawableRes = when (cleanKey) {
+                    PREVIEW_URI_SPATIAL_AUDIO_GIF -> R.drawable.spatial_audio_preview
+                    PREVIEW_URI_LOSSLESS_AUDIO_GIF -> R.drawable.lossless_audio_preview
+                    else -> null
+                }
+                if (bundledDrawableRes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val source = ImageDecoder.createSource(appContext.resources, bundledDrawableRes)
                     val drawable = ImageDecoder.decodeDrawable(source)
                     if (drawable is AnimatedImageDrawable) {
                         drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
@@ -101,8 +105,8 @@ actual fun AnimatedGifArtwork(
 
                 val localFile = resolveDirectFile(cleanKey)
                 val bytes = when {
-                    isBundledDolbyGif ->
-                        appContext.resources.openRawResource(R.drawable.dolby_atmos_preview).use { it.readBytes() }
+                    bundledDrawableRes != null ->
+                        appContext.resources.openRawResource(bundledDrawableRes).use { it.readBytes() }
                     else -> PlatformStorage.getBytes(cleanKey)
                         ?: localFile?.readBytes()
                         ?: when {
@@ -259,4 +263,16 @@ actual fun AnimatedGifArtwork(
     }
 
     return true
+}
+
+@Composable
+actual fun PlatformBundledImageAsset(
+    assetUri: String,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    alignment: Alignment,
+    modifier: Modifier,
+    onIntrinsicRatioResolved: ((Float) -> Unit)?
+): Boolean {
+    return false
 }

@@ -121,6 +121,7 @@ import com.echo.musicplayer.ui.image.CoverMediaType
 import com.echo.musicplayer.ui.image.PickedCoverMedia
 import com.echo.musicplayer.ui.image.isGifCoverBytes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.echo.musicplayer.ui.components.AddToPlaylistSheet
@@ -198,8 +199,11 @@ fun PlaylistScreen(
     val activePlaylistDetailId by repository.activePlaylistDetailId.collectAsState()
     LaunchedEffect(isScreenActive, activePlaylistDetailId, playlistDownloadManager) {
         if (isScreenActive || activePlaylistDetailId == PLAYLIST_DOWNLOAD_ID) {
-            playlistDownloadManager?.syncSafFolderDownloads()
-            GrapheneServices.grapheneUnifiedLibraryRepository?.refreshLibrary(false)
+            delay(320L)
+            withContext(echoIoDispatcher) {
+                playlistDownloadManager?.syncSafFolderDownloads()
+                GrapheneServices.grapheneUnifiedLibraryRepository?.refreshLibrary(false)
+            }
         }
     }
     val downloadPlaylistCover by repository.downloadPlaylistCover.collectAsState()
@@ -240,7 +244,9 @@ fun PlaylistScreen(
         isLikedSongs = true,
         isUserCreated = false
     )
-    val gridPlaylists = playlists.filter { !it.isLikedSongs && it.id != PLAYLIST_DOWNLOAD_ID }
+    val gridPlaylists = remember(playlists) {
+        playlists.filter { !it.isLikedSongs && it.id != PLAYLIST_DOWNLOAD_ID }
+    }
 
     val activePlaylist = remember(playlists, downloadPlaylist, activePlaylistDetailId) {
         when (activePlaylistDetailId) {
@@ -1014,6 +1020,10 @@ private fun PlaylistDetailView(
 
     val detailNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val detailExtraBottom = com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding.current
+    val completedDownloadRecords = remember(allDownloads, isDownloadCollection) {
+        if (!isDownloadCollection) emptyList()
+        else allDownloads.filter { it.status == DownloadStatus.COMPLETED }
+    }
     Box(modifier = modifier.fillMaxSize()) {
         EchoHeroFadeGridScaffold(
             coverArtworkKey = playlist.coverArtworkType,
@@ -1155,7 +1165,8 @@ private fun PlaylistDetailView(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f))
+                                .background(Color(0xFF2D2328).copy(alpha = 0.72f))
+                                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
@@ -1414,20 +1425,14 @@ private fun PlaylistDetailView(
                     contentType = { _, _ -> "playlist_song" }
                 ) { index, track ->
                     val itemKey = "pl_song_${track.id}"
-                    val isDragging = detailDragState.draggedItemKey == itemKey
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .echoDragReorderItem(state = detailDragState, itemKey = itemKey)
-                            .then(if (isDragging) Modifier else Modifier.animateItem()),
+                            .echoDragReorderItem(state = detailDragState, itemKey = itemKey),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
-                            val completedDownloadRecords = remember(allDownloads, isDownloadCollection) {
-                                if (!isDownloadCollection) emptyList()
-                                else allDownloads.filter { it.status == DownloadStatus.COMPLETED }
-                            }
                             SongRow(
                                 track = track,
                                 isPlaying = track.id == currentTrack.id,

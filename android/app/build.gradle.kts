@@ -1,5 +1,6 @@
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 import org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpackConfig
 
 plugins {
@@ -32,6 +33,19 @@ kotlin {
     androidTarget {
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
+
+    val xcf = XCFramework("GrapheneKit")
+    listOf(
+        iosX64(),
+        iosArm64(),
+        iosSimulatorArm64()
+    ).forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = "GrapheneKit"
+            isStatic = true
+            xcf.add(this)
         }
     }
 
@@ -69,6 +83,8 @@ kotlin {
             implementation("junit:junit:4.13.2")
         }
         wasmJsMain.dependencies {
+        }
+        iosMain.dependencies {
         }
     }
 }

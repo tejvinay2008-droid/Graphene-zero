@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -56,6 +58,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -64,6 +67,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -86,14 +90,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -106,7 +114,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -320,10 +331,11 @@ fun NowPlayingScreen(
     val allTracks by repo.tracks.collectAsState()
     val favoriteIds by repo.favoriteIds.collectAsState()
     val playbackController = remember { GrapheneServices.activePlaybackController() }
-    val playbackUiState by playbackController.playbackUiState.collectAsState()
+    val controllerCurrentTrackItem by playbackController.currentTrack.collectAsState()
+    val controllerQueueItems by playbackController.queue.collectAsState()
     val liveManagerTrack by com.echo.musicplayer.playback.EchoPlaybackManager.instance.currentTrack.collectAsState()
-    val uiStateTrack = remember(playbackUiState.currentTrack) {
-        playbackUiState.currentTrack?.toLegacyTrack()
+    val uiStateTrack = remember(controllerCurrentTrackItem) {
+        controllerCurrentTrackItem?.toLegacyTrack()
     }
     val liveTrack = remember(allTracks, track, liveManagerTrack, uiStateTrack, favoriteIds) {
         val activeBase = when {
@@ -351,16 +363,15 @@ fun NowPlayingScreen(
         }
         merged.copy(isFavorite = repo.isFavorite(merged) || merged.isFavorite)
     }
-    val effectiveQueue = remember(playbackUiState.queue, queue) {
-        if (playbackUiState.queue.isNotEmpty()) {
-            playbackUiState.queue.map { it.toLegacyTrack() }
+    val effectiveQueue = remember(controllerQueueItems, queue) {
+        if (controllerQueueItems.isNotEmpty()) {
+            controllerQueueItems.map { it.toLegacyTrack() }
         } else {
             queue
         }
     }
 
     val playerStyleMode by EchoPreferencesManager.instance.playerStyleMode.collectAsState()
-    val controllerCurrentTrackItem by playbackController.currentTrack.collectAsState()
     val showBackgroundGrid by EchoPreferencesManager.instance.showBackgroundGrid.collectAsState()
     val videoInPlayerGlobal by EchoPreferencesManager.instance.videoInPlayer.collectAsState()
     val hasActiveVideoGlobal by rememberHasActiveVideo()
@@ -388,12 +399,12 @@ fun NowPlayingScreen(
     }
     val playerCardFill = when (playerStyleMode) {
         PlayerStyleMode.CLASSIC_GRID -> EchoOriginalSurface
-        PlayerStyleMode.FROST_BLUR -> Color(0xFF2D2328).copy(alpha = 0.58f)
+        PlayerStyleMode.FROST_BLUR -> Color(0xFF2D2328).copy(alpha = 0.54f)
         PlayerStyleMode.AMBIENT_LIGHT -> EchoOriginalSurface
     }
     val playerCardBorder = when (playerStyleMode) {
         PlayerStyleMode.CLASSIC_GRID -> EchoOriginalBorder.copy(alpha = 0.5f)
-        PlayerStyleMode.FROST_BLUR -> Color.White.copy(alpha = 0.14f)
+        PlayerStyleMode.FROST_BLUR -> Color.White.copy(alpha = 0.16f)
         PlayerStyleMode.AMBIENT_LIGHT -> EchoOriginalBorder
     }
 
@@ -429,8 +440,8 @@ fun NowPlayingScreen(
                     fallbackSecondary = liveTrack.secondaryColor,
                     isVideoActive = isVideoActiveGlobal && hasActiveVideoGlobal,
                     enableLiveVideoSampling = isPlaying && viewMode == NowPlayingViewMode.NORMAL,
-                    blurRadiusPx = 76f,
-                    frostedVeilAlpha = 0.34f,
+                    blurRadiusPx = 24f,
+                    frostedVeilAlpha = 0.14f,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -461,7 +472,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(if (isCompactHeight) 66.dp.sdp else 76.dp.sdp)
+                    .height(if (isCompactHeight) 56.dp.sdp else 60.dp.sdp)
                     .then(swipeModifier)
             )
 
@@ -551,10 +562,10 @@ fun NowPlayingScreen(
             val repeatInteraction = remember { MutableInteractionSource() }
 
             val dockInteraction = remember { MutableInteractionSource() }
-            val dockHeight = if (isCompactHeight) 58.dp.sdp else 72.dp.sdp
-            val dockRadius = if (isCompactHeight) 24.dp.sdp else 30.dp.sdp
-            val dockBtnSize = if (isCompactHeight) 42.dp.sdp else 48.dp.sdp
-            val dockIconSize = if (isCompactHeight) 28.dp.sdp else 34.dp.sdp
+            val dockHeight = if (isCompactHeight) 56.dp.sdp else 68.dp.sdp
+            val dockRadius = if (isCompactHeight) 22.dp.sdp else 28.dp.sdp
+            val dockBtnSize = if (isCompactHeight) 42.dp.sdp else 46.dp.sdp
+            val dockIconSize = if (isCompactHeight) 23.dp.sdp else 27.dp.sdp
             Box(
                 modifier = Modifier
                     .windowInsetsPadding(
@@ -572,7 +583,7 @@ fun NowPlayingScreen(
                         indication = null,
                         onClick = {}
                     )
-                    .padding(horizontal = if (isCompactHeight) 22.dp.sdp else 28.dp.sdp),
+                    .padding(horizontal = if (isCompactHeight) 20.dp.sdp else 26.dp.sdp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -924,6 +935,7 @@ private fun EchoScrubberBar(
         ) {
             Text(
                 text = elapsedText,
+                style = TextStyle(fontFamily = EchoFontFamily, fontFeatureSettings = "tnum"),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = textTint
@@ -954,6 +966,7 @@ private fun EchoScrubberBar(
 
             Text(
                 text = totalText,
+                style = TextStyle(fontFamily = EchoFontFamily, fontFeatureSettings = "tnum"),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = textTint
@@ -1353,6 +1366,7 @@ private fun PlayerMorphStage(
                     Text(
                         text = activeTrack.title,
                         fontSize = if (isCompactHeight) 24.sp.ssp else 32.sp.ssp,
+                        lineHeight = if (isCompactHeight) 30.sp.ssp else 40.sp.ssp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = getFontFamilyFor(activeTrack.title),
                         color = titleColor,
@@ -1377,6 +1391,7 @@ private fun PlayerMorphStage(
                         Text(
                             text = activeTrack.artist,
                             fontSize = if (isCompactHeight) 16.sp.ssp else 19.5.sp.ssp,
+                            lineHeight = if (isCompactHeight) 21.sp.ssp else 25.sp.ssp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = getFontFamilyFor(activeTrack.artist),
                             color = artistColor,
@@ -1662,6 +1677,7 @@ private fun CompactPlayerControlsColumn(
                     Text(
                         text = activeTrack.title,
                         fontSize = (32f * uiScaleCompact).sp,
+                        lineHeight = (38f * uiScaleCompact).sp,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = getFontFamilyFor(activeTrack.title),
                         color = compactTitleColor,
@@ -1686,6 +1702,7 @@ private fun CompactPlayerControlsColumn(
                         Text(
                             text = activeTrack.artist,
                             fontSize = (20f * uiScaleCompact).sp,
+                            lineHeight = (25f * uiScaleCompact).sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = getFontFamilyFor(activeTrack.artist),
                             color = compactArtistColor,
@@ -1887,6 +1904,7 @@ private fun QueueCardContent(
  * Expanded Lyrics inner content inside the #2D2328 card (preserves LYRICS header & 30dp music-sparkle icon).
  * Uses derivedStateOf around position ticks so lyric rows only recompose when the active line changes.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LyricsCardContent(
     track: Track,
@@ -1933,7 +1951,9 @@ private fun LyricsCardContent(
                 -1
             } else {
                 val pos = overridePosState.value ?: livePositionState.value
-                val idx = lines.indexOfLast { it.timestampMs <= pos }
+                // Small lookahead tolerance stabilizes boundary transitions against tick jitter
+                val effectivePos = pos + 180L
+                val idx = lines.indexOfLast { it.timestampMs <= effectivePos }
                 if (idx >= 0) idx else 0
             }
         }
@@ -1941,182 +1961,347 @@ private fun LyricsCardContent(
 
     val s = LocalEchoStrings.current
     val listState = rememberLazyListState()
-    var revealAll by remember(track.id) { mutableStateOf(false) }
-    val lyricsBoxInteraction = remember { MutableInteractionSource() }
+    var isLyricsRevealed by remember(track.id) { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    var userScrollPaused by remember(track.id) { mutableStateOf(false) }
+    var lastUserScrollMs by remember(track.id) { mutableLongStateOf(0L) }
+    var isProgrammaticScroll by remember(track.id) { mutableStateOf(false) }
+    var viewportCenterOffsetPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val scrollScope = rememberCoroutineScope()
 
-    // Reset scroll when song changes
+    // Reset scroll & tracking state when song changes
     LaunchedEffect(track.id) {
-        listState.scrollToItem(0)
-    }
-
-    // Auto-scroll ONLY when active lyric line actually advances
-    LaunchedEffect(activeLyricIndex, isPlaying) {
-        if (isPlaying && activeLyricIndex in lines.indices) {
-            listState.animateScrollToItem(
-                index = (activeLyricIndex - 1).coerceAtLeast(0),
-                scrollOffset = 0
-            )
+        userScrollPaused = false
+        isProgrammaticScroll = true
+        try {
+            listState.scrollToItem(0)
+        } finally {
+            isProgrammaticScroll = false
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .clickable(
-                interactionSource = lyricsBoxInteraction,
-                indication = null,
-                onClick = { revealAll = !revealAll }
-            )
-            .padding(horizontal = 24.dp, vertical = 20.dp)
-    ) {
-        // Top bar: LYRICS on left, clean music-note + sparkle icon (30dp) on right (tap refreshes partial/missing)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = s.lyricsHeader,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = EchoTextPrimary,
-                letterSpacing = 0.5.sp
-            )
+    // Detect manual user drags/scrolls so live auto-scroll pauses cleanly while reading ahead
+    LaunchedEffect(listState, track.id, isSynced) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { scrolling ->
+                if (scrolling && !isProgrammaticScroll && isSynced) {
+                    userScrollPaused = true
+                    lastUserScrollMs = com.echo.musicplayer.platform.currentTimeMillis()
+                }
+            }
+    }
 
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = !isLoading) {
-                        aiScope.launch { lyricsRepo.fetchLyricsForTrack(track, forceRefresh = true) }
-                    }
-                    .padding(4.dp)
-            ) {
-                EchoPlayerIcon(
-                    bitmap = EchoPlayerIcons.lyricsNoteSparkleBitmap,
-                    fallbackVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = "Refresh Lyrics",
-                    tint = EchoTextPrimary,
-                    size = 30.dp
+    // Auto-resume live tracking after brief inactivity while reading ahead
+    LaunchedEffect(userScrollPaused, lastUserScrollMs, isSynced, isPlaying) {
+        if (isSynced && userScrollPaused && isPlaying) {
+            kotlinx.coroutines.delay(4_500L)
+            userScrollPaused = false
+        }
+    }
+
+    // Auto-scroll smoothly into upper-middle reading zone when active line advances
+    LaunchedEffect(activeLyricIndex, isPlaying, userScrollPaused, viewportCenterOffsetPx) {
+        if (isSynced && isPlaying && !userScrollPaused && activeLyricIndex in lines.indices) {
+            isProgrammaticScroll = true
+            try {
+                listState.animateScrollToItem(
+                    index = activeLyricIndex,
+                    scrollOffset = -viewportCenterOffsetPx
                 )
+            } finally {
+                isProgrammaticScroll = false
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(18.dp))
+    val edgeFadeBrush = remember {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.08f to Color.Black,
+            0.89f to Color.Black,
+            1.0f to Color.Transparent
+        )
+    }
 
-        if (lines.isNotEmpty()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(modifier = modifier.fillMaxSize()) {
+        // Static frosted artwork backdrop inside the Lyrics card (zero RenderEffect on scrolling Text rows)
+        FrostBlurStageBackdrop(
+            artworkUri = track.artworkUri,
+            fallbackPrimary = track.primaryColor,
+            fallbackSecondary = track.secondaryColor,
+            isVideoActive = false,
+            enableLiveVideoSampling = false,
+            blurRadiusPx = 22f,
+            frostedVeilAlpha = 0.28f,
+            modifier = Modifier.matchParentSize()
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color(0xFF1A1418).copy(alpha = 0.56f))
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+        ) {
+            // Top bar: LYRICS on left, clean music-note + sparkle icon (30dp) on right (tap refreshes partial/missing)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                itemsIndexed(
-                    items = lines,
-                    key = { index, line -> "lyric_${index}_${line.timestampMs}" },
-                    contentType = { _, _ -> "lyric_line" }
-                ) { index, line ->
-                    val isActive by remember(index, isSynced) {
-                        derivedStateOf { isSynced && index == activeLyricIndex }
+                Text(
+                    text = s.lyricsHeader,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EchoTextPrimary,
+                    letterSpacing = 0.5.sp
+                )
+
+                val buttonInteraction = remember { MutableInteractionSource() }
+                val glassFillAlpha by animateFloatAsState(
+                    targetValue = if (isLyricsRevealed) 0.24f else 0.14f,
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                    label = "lyricsGlassFill"
+                )
+                val glassBorderAlpha by animateFloatAsState(
+                    targetValue = if (isLyricsRevealed) 0.36f else 0.22f,
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                    label = "lyricsGlassBorder"
+                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp.sdp)
+                        .echoPressScale(buttonInteraction, pressedScale = 0.92f)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = glassFillAlpha))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp.sdp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = glassBorderAlpha),
+                                    Color.White.copy(alpha = glassBorderAlpha * 0.35f)
+                                )
+                            ),
+                            shape = CircleShape
+                        )
+                        .combinedClickable(
+                            interactionSource = buttonInteraction,
+                            indication = null,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isLyricsRevealed = !isLyricsRevealed
+                            },
+                            onLongClick = {
+                                if (!isLoading) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    aiScope.launch { lyricsRepo.fetchLyricsForTrack(track, forceRefresh = true) }
+                                }
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EchoPlayerIcon(
+                        bitmap = EchoPlayerIcons.lyricsNoteSparkleBitmap,
+                        fallbackVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = if (isLyricsRevealed) "Blur surrounding lyrics" else "Reveal full lyrics",
+                        tint = EchoTextPrimary,
+                        size = 22.dp.sdp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (lines.isNotEmpty()) {
+                val density = LocalDensity.current
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    LaunchedEffect(maxHeight) {
+                        viewportCenterOffsetPx = with(density) { (maxHeight * 0.28f).toPx().toInt() }.coerceAtLeast(0)
                     }
-                    val distanceFromActive by remember(index, isSynced) {
-                        derivedStateOf {
-                            if (!isSynced || activeLyricIndex < 0) 0
-                            else kotlin.math.abs(index - activeLyricIndex)
-                        }
-                    }
-                    val shouldFrost = isSynced && activeLyricIndex >= 0 && !revealAll && !isActive
-                    LyricLineRow(
-                        line = line,
-                        isActive = isActive,
-                        shouldFrost = shouldFrost,
-                        distanceFromActive = distanceFromActive,
-                        onToggleRevealAll = { revealAll = !revealAll },
-                        onSeekToLine = {
-                            val effectiveDurationMs = overrideDurationMs ?: playbackController.durationMs.value
-                            if (isSynced && effectiveDurationMs > 0) {
-                                val fraction = (line.timestampMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
-                                onSeek(fraction)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = edgeFadeBrush,
+                                    blendMode = BlendMode.DstIn
+                                )
+                            }
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 44.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            itemsIndexed(
+                                items = lines,
+                                key = { index, line -> "lyric_${index}_${line.timestampMs}" },
+                                contentType = { _, _ -> "lyric_line" }
+                            ) { index, line ->
+                                val isActive by remember(index, isSynced) {
+                                    derivedStateOf { isSynced && index == activeLyricIndex }
+                                }
+                                val distanceFromActive by remember(index, isSynced) {
+                                    derivedStateOf {
+                                        if (!isSynced || activeLyricIndex < 0) 0
+                                        else kotlin.math.abs(index - activeLyricIndex)
+                                    }
+                                }
+                                val shouldDim = isSynced && activeLyricIndex >= 0 && !isLyricsRevealed && !isActive
+                                LyricLineRow(
+                                    line = line,
+                                    isSynced = isSynced,
+                                    isActive = isActive,
+                                    shouldFrost = shouldDim,
+                                    distanceFromActive = distanceFromActive,
+                                    onToggleRevealAll = { isLyricsRevealed = !isLyricsRevealed },
+                                    onSeekToLine = {
+                                        val effectiveDurationMs = overrideDurationMs ?: playbackController.durationMs.value
+                                        if (isSynced && effectiveDurationMs > 0) {
+                                            userScrollPaused = false
+                                            val fraction = (line.timestampMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
+                                            onSeek(fraction)
+                                        }
+                                    }
+                                )
+                            }
+
+                            item(key = "lyrics_footer", contentType = "lyrics_footer") {
+                                Spacer(modifier = Modifier.height(16.dp))
                             }
                         }
-                    )
-                }
-
-                item(key = "lyrics_footer", contentType = "lyrics_footer") {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val comp = trackLyrics?.completeness ?: com.echo.musicplayer.lyrics.model.LyricsCompleteness.COMPLETE
-                    val compText = when (comp) {
-                        com.echo.musicplayer.lyrics.model.LyricsCompleteness.COMPLETE -> "${s.completeLyrics} (${lines.size})"
-                        com.echo.musicplayer.lyrics.model.LyricsCompleteness.PARTIAL -> "${s.partialLyrics} (${lines.size})"
-                        com.echo.musicplayer.lyrics.model.LyricsCompleteness.UNAVAILABLE -> s.unavailable
                     }
-                    Text(
-                        text = "• ${trackLyrics?.source ?: "LRCLIB"} • $compText • ${s.offlineCached}",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (comp == com.echo.musicplayer.lyrics.model.LyricsCompleteness.PARTIAL) Color(0xFFFBBF24) else EchoTextMuted,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                    Spacer(modifier = Modifier.height(28.dp))
+
+                    // Compact floating pill to re-center immediately when user scrolled ahead
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isSynced && userScrollPaused && activeLyricIndex in lines.indices,
+                        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f),
+                        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.92f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                    ) {
+                        val syncInteraction = remember { MutableInteractionSource() }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF2D2328).copy(alpha = 0.92f))
+                                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                                .clickable(
+                                    interactionSource = syncInteraction,
+                                    indication = null
+                                ) {
+                                    userScrollPaused = false
+                                    scrollScope.launch {
+                                        if (activeLyricIndex in lines.indices) {
+                                            isProgrammaticScroll = true
+                                            try {
+                                                listState.animateScrollToItem(
+                                                    index = activeLyricIndex,
+                                                    scrollOffset = -viewportCenterOffsetPx
+                                                )
+                                            } finally {
+                                                isProgrammaticScroll = false
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MyLocation,
+                                contentDescription = "Sync to current",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Sync to current",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
-            }
-        } else if (isLoading) {
-            Column(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Loading",
-                    tint = EchoTextPrimary,
-                    modifier = Modifier.size(42.dp)
-                )
+            } else if (isLoading) {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Loading",
+                        tint = EchoTextPrimary,
+                        modifier = Modifier.size(42.dp)
+                    )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = s.searchingLyrics,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = EchoTextPrimary
-                )
+                    Text(
+                        text = s.searchingLyrics,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EchoTextPrimary
+                    )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                Text(
-                    text = "${s.queryingLrclibPrefix} \"${track.title}\"",
-                    fontSize = 13.sp,
-                    color = EchoTextSecondary,
-                    textAlign = TextAlign.Center
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = if (errorMessage != null) s.connectionError else s.noLyricsAvailable,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = EchoTextPrimary
-                )
+                    Text(
+                        text = "Searching lyrics for \"${track.title}\"",
+                        fontSize = 13.sp,
+                        color = EchoTextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (errorMessage != null) s.connectionError else s.noLyricsAvailable,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EchoTextPrimary
+                    )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
-                    text = s.tapToAddLyricsManually,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = EchoTextSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(EchoSurfaceVariant)
-                        .clickable { onAddLyricsClick() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
+                    Text(
+                        text = s.tapToAddLyricsManually,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EchoTextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(EchoSurfaceVariant)
+                            .clickable { onAddLyricsClick() }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }
@@ -2126,6 +2311,7 @@ private fun LyricsCardContent(
 @Composable
 private fun LyricLineRow(
     line: LrcLine,
+    isSynced: Boolean,
     isActive: Boolean,
     shouldFrost: Boolean,
     distanceFromActive: Int,
@@ -2133,37 +2319,43 @@ private fun LyricLineRow(
     onSeekToLine: () -> Unit
 ) {
     val lineColor by animateColorAsState(
-        targetValue = if (isActive) Color.White else EchoTextPrimary,
+        targetValue = if (isActive) Color.White else EchoTextSecondary,
         animationSpec = tween(durationMillis = 165, easing = FastOutSlowInEasing),
         label = "lyricLineColor"
     )
     val focusSpringFloat = EchoAnimSpecs.snappyFloatSpring
     val lineScale by animateFloatAsState(
-        targetValue = if (isActive) 1.025f else 1f,
+        targetValue = when {
+            !isSynced -> 1f
+            isActive -> 1.03f
+            else -> 0.985f
+        },
         animationSpec = focusSpringFloat,
         label = "lyricLineScale"
     )
-    val targetBlurPx = when {
-        !shouldFrost -> 0f
-        distanceFromActive <= 1 -> 5.5f
-        distanceFromActive == 2 -> 9.0f
-        else -> 12.0f
+    val targetBlurDp = when {
+        !isSynced || isActive || !shouldFrost -> 0.dp
+        distanceFromActive <= 1 -> 2.dp.sdp
+        distanceFromActive == 2 -> 3.2.dp.sdp
+        else -> 4.2.dp.sdp
     }
-    val targetAlpha = when {
-        !shouldFrost -> 1f
-        distanceFromActive <= 1 -> 0.72f
-        distanceFromActive == 2 -> 0.56f
-        else -> 0.44f
-    }
-    val frostedBlurPx by animateFloatAsState(
-        targetValue = targetBlurPx,
-        animationSpec = focusSpringFloat,
-        label = "lyricLineBlurPx"
+    val blurDp by animateDpAsState(
+        targetValue = targetBlurDp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "lyricLineBlur"
     )
-    val frostedAlpha by animateFloatAsState(
+    val targetAlpha = when {
+        !isSynced -> 0.90f
+        isActive -> 1f
+        !shouldFrost -> 0.88f
+        distanceFromActive <= 1 -> 0.72f
+        distanceFromActive == 2 -> 0.62f
+        else -> 0.50f
+    }
+    val lineAlpha by animateFloatAsState(
         targetValue = targetAlpha,
         animationSpec = focusSpringFloat,
-        label = "lyricLineFrostAlpha"
+        label = "lyricLineAlpha"
     )
     val rowInteraction = remember { MutableInteractionSource() }
 
@@ -2171,26 +2363,39 @@ private fun LyricLineRow(
         text = line.text,
         fontFamily = getFontFamilyFor(line.text),
         fontSize = 19.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
         color = lineColor,
         lineHeight = 28.sp,
         modifier = Modifier
             .fillMaxWidth()
-            .echoFrostBlur(
-                blurRadiusPx = frostedBlurPx,
-                frostedAlpha = frostedAlpha
+            .then(
+                if (blurDp >= 0.5.dp) {
+                    Modifier.blur(
+                        radius = blurDp,
+                        edgeTreatment = BlurredEdgeTreatment.Unbounded
+                    )
+                } else {
+                    Modifier
+                }
             )
             .graphicsLayer {
+                alpha = lineAlpha
                 scaleX = lineScale
                 scaleY = lineScale
                 transformOrigin = TransformOrigin(0f, 0.5f)
             }
             .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(
-                interactionSource = rowInteraction,
-                indication = null,
-                onClick = onToggleRevealAll,
-                onLongClick = onSeekToLine
+            .then(
+                if (isSynced) {
+                    Modifier.combinedClickable(
+                        interactionSource = rowInteraction,
+                        indication = null,
+                        onClick = onSeekToLine,
+                        onLongClick = onToggleRevealAll
+                    )
+                } else {
+                    Modifier
+                }
             )
             .padding(horizontal = 4.dp, vertical = 4.dp)
     )

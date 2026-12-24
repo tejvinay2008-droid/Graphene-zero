@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
@@ -59,6 +60,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -156,7 +158,7 @@ fun PersistentNowPlayingBar(
     fun rubberBand(raw: Float, maxTravel: Float): Float =
         raw / (1f + abs(raw) / maxTravel * 0.45f)
 
-    val corner = if (isFloatingAboveBottomNav) 18.dp.sdp else 22.dp.sdp
+    val corner = if (isFloatingAboveBottomNav) 24.dp.sdp else 22.dp.sdp
     val shape = if (isFloatingAboveBottomNav) {
         RoundedCornerShape(corner)
     } else {
@@ -165,12 +167,13 @@ fun PersistentNowPlayingBar(
 
     EchoFrostedGlassDockSurface(
         shape = shape,
+        enableBackdropBlur = glassSurface.appStyleMode == AppStyleMode.FROST_GLASS_THEME,
         modifier = modifier
             .then(if (isFloatingAboveBottomNav && windowInfo.isTablet) Modifier.widthIn(max = 560.dp) else Modifier)
             .fillMaxWidth()
             .then(
                 if (isFloatingAboveBottomNav) {
-                    Modifier.padding(horizontal = 12.dp.sdp)
+                    Modifier.padding(horizontal = if (windowInfo.isNarrowPhone) 8.dp.sdp else 14.dp.sdp)
                 } else {
                     Modifier.windowInsetsPadding(
                         WindowInsets.navigationBars
@@ -343,17 +346,49 @@ fun PersistentNowPlayingBar(
                 }
             }
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = if (isFloatingAboveBottomNav) 12.dp.sdp else 14.dp.sdp,
-                        vertical = if (isFloatingAboveBottomNav) 8.dp.sdp else 10.dp.sdp
-                    ),
-                verticalAlignment = Alignment.CenterVertically
+        val favInteraction = remember { MutableInteractionSource() }
+        val prevInteraction = remember { MutableInteractionSource() }
+        val playInteraction = remember { MutableInteractionSource() }
+        val nextInteraction = remember { MutableInteractionSource() }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = if (isFloatingAboveBottomNav) 8.dp.sdp else 10.dp.sdp,
+                    vertical = if (isFloatingAboveBottomNav) 7.dp.sdp else 8.dp.sdp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left: bold 1:1 rounded-corner thumbnail hugging card height
+            AnimatedContent(
+                targetState = track,
+                contentKey = { it.id },
+                transitionSpec = {
+                    val dir = lastSwipeDirection
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -dir * trackSlidePx } +
+                        fadeIn(tween(220, easing = FastOutSlowInEasing)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { dir * trackSlidePx } +
+                                fadeOut(tween(180, easing = FastOutSlowInEasing))
+                        )
+                },
+                label = "miniPlayerArtworkSwipe"
+            ) { activeTrack ->
+                MusicArtwork(
+                    track = activeTrack,
+                    modifier = Modifier.size(if (isFloatingAboveBottomNav) 60.dp.sdp else 62.dp.sdp),
+                    cornerRadius = 16.dp.sdp
+                )
+            }
+
+            Spacer(modifier = Modifier.width(11.dp.sdp))
+
+            // Right of artwork: full-width Title + (Explicit + Artist | Transport Controls) + Slim Progress Bar
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp.sdp)
             ) {
-                // Active track thumbnail & metadata with swipe-direction glide & inner parallax
                 AnimatedContent(
                     targetState = track,
                     contentKey = { it.id },
@@ -366,145 +401,138 @@ fun PersistentNowPlayingBar(
                                     fadeOut(tween(180, easing = FastOutSlowInEasing))
                             )
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 6.dp.sdp),
-                    label = "miniPlayerTrackSwipeTransition"
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "miniPlayerTitleSwipe"
                 ) { activeTrack ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MusicArtwork(
-                            track = activeTrack,
-                            modifier = Modifier.size(if (isFloatingAboveBottomNav) 44.dp.sdp else 52.dp.sdp),
-                            cornerRadius = 10.dp.sdp
-                        )
+                    Text(
+                        text = activeTrack.title,
+                        fontFamily = getFontFamilyFor(activeTrack.title),
+                        fontSize = 15.5.sp.ssp,
+                        lineHeight = 21.sp.ssp,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                        Spacer(modifier = Modifier.width(12.dp.sdp))
-
-                        Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedContent(
+                        targetState = track,
+                        contentKey = { it.id },
+                        transitionSpec = {
+                            val dir = lastSwipeDirection
+                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -dir * trackSlidePx } +
+                                fadeIn(tween(220, easing = FastOutSlowInEasing)))
+                                .togetherWith(
+                                    slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { dir * trackSlidePx } +
+                                        fadeOut(tween(180, easing = FastOutSlowInEasing))
+                                )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp.sdp),
+                        label = "miniPlayerArtistSwipe"
+                    ) { activeTrack ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (activeTrack.isExplicit) {
+                                ExplicitBadge(tint = secondaryInk)
+                                Spacer(modifier = Modifier.width(5.dp.sdp))
+                            }
                             Text(
-                                text = activeTrack.title,
-                                fontFamily = getFontFamilyFor(activeTrack.title),
-                                fontSize = 15.5.sp.ssp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryInk,
+                                text = activeTrack.artist,
+                                fontFamily = getFontFamilyFor(activeTrack.artist),
+                                fontSize = 12.5.sp.ssp,
+                                lineHeight = 17.sp.ssp,
+                                fontWeight = FontWeight.Medium,
+                                color = secondaryInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
 
-                            Spacer(modifier = Modifier.height(2.dp.sdp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp.sdp)
+                    ) {
+                        IconButton(
+                            onClick = onToggleFavorite,
+                            interactionSource = favInteraction,
+                            modifier = Modifier
+                                .size(30.dp.sdp)
+                                .echoPressScale(favInteraction, 0.85f)
+                        ) {
+                            Icon(
+                                imageVector = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = "Favorite",
+                                tint = if (track.isFavorite) Color.White else controlInk,
+                                modifier = Modifier.size(20.dp.sdp)
+                            )
+                        }
 
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (activeTrack.isExplicit) {
-                                    ExplicitBadge(tint = secondaryInk)
-                                    Spacer(modifier = Modifier.width(5.dp.sdp))
-                                }
-                                Text(
-                                    text = activeTrack.artist,
-                                    fontFamily = getFontFamilyFor(activeTrack.artist),
-                                    fontSize = 13.sp.ssp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = secondaryInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        IconButton(
+                            onClick = onPreviousClick,
+                            interactionSource = prevInteraction,
+                            modifier = Modifier
+                                .size(32.dp.sdp)
+                                .echoPressScale(prevInteraction, 0.85f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipPrevious,
+                                contentDescription = "Previous",
+                                tint = controlInk,
+                                modifier = Modifier.size(23.dp.sdp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onPlayPauseClick,
+                            interactionSource = playInteraction,
+                            modifier = Modifier
+                                .size(34.dp.sdp)
+                                .echoPressScale(playInteraction, 0.85f)
+                        ) {
+                            EchoPlayPauseTransition(isPlaying = isPlaying) { playing ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play/Pause",
+                                    tint = controlInk,
+                                    modifier = Modifier.size(26.dp.sdp)
                                 )
                             }
                         }
-                    }
-                }
 
-                Spacer(modifier = Modifier.width(6.dp.sdp))
-
-                // Independent Media Playback Controls (Favorite, Previous, Play, Next)
-                val favInteraction = remember { MutableInteractionSource() }
-                val prevInteraction = remember { MutableInteractionSource() }
-                val playInteraction = remember { MutableInteractionSource() }
-                val nextInteraction = remember { MutableInteractionSource() }
-                val favScale by animateFloatAsState(
-                    targetValue = if (track.isFavorite) 1.15f else 1f,
-                    animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessHigh),
-                    label = "persistentMiniFavScale"
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp.sdp)
-                ) {
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        interactionSource = favInteraction,
-                        modifier = Modifier
-                            .size(34.dp.sdp)
-                            .echoPressScale(favInteraction, 0.85f)
-                            .graphicsLayer {
-                                scaleX = favScale
-                                scaleY = favScale
-                            }
-                    ) {
-                        Icon(
-                            imageVector = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = controlInk,
-                            modifier = Modifier.size(22.dp.sdp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onPreviousClick,
-                        interactionSource = prevInteraction,
-                        modifier = Modifier
-                            .size(36.dp.sdp)
-                            .echoPressScale(prevInteraction, 0.85f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Previous",
-                            tint = controlInk,
-                            modifier = Modifier.size(26.dp.sdp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onPlayPauseClick,
-                        interactionSource = playInteraction,
-                        modifier = Modifier
-                            .size(40.dp.sdp)
-                            .echoPressScale(playInteraction, 0.85f)
-                    ) {
-                        EchoPlayPauseTransition(isPlaying = isPlaying) { playing ->
+                        IconButton(
+                            onClick = onNextClick,
+                            interactionSource = nextInteraction,
+                            modifier = Modifier
+                                .size(32.dp.sdp)
+                                .echoPressScale(nextInteraction, 0.85f)
+                        ) {
                             Icon(
-                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = "Play/Pause",
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Next",
                                 tint = controlInk,
-                                modifier = Modifier.size(32.dp.sdp)
+                                modifier = Modifier.size(23.dp.sdp)
                             )
                         }
                     }
-
-                    IconButton(
-                        onClick = onNextClick,
-                        interactionSource = nextInteraction,
-                        modifier = Modifier
-                            .size(36.dp.sdp)
-                            .echoPressScale(nextInteraction, 0.85f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Next",
-                            tint = controlInk,
-                            modifier = Modifier.size(26.dp.sdp)
-                        )
-                    }
                 }
-            }
 
-            // Isolated GPU-scaled progress line at the very bottom edge of the bar
-            LivePersistentMiniProgressBar(
-                overrideProgress = progress,
-                tintColor = controlInk
-            )
+                // Thin integrated pill progress bar along the bottom edge of the track section
+                LivePersistentMiniProgressBar(
+                    overrideProgress = progress,
+                    tintColor = controlInk,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 1.dp.sdp)
+                        .clip(CircleShape)
+                )
+            }
         }
     }
 }
@@ -512,7 +540,8 @@ fun PersistentNowPlayingBar(
 @Composable
 private fun LivePersistentMiniProgressBar(
     overrideProgress: Float?,
-    tintColor: Color = EchoOriginalControlTint
+    tintColor: Color = EchoOriginalControlTint,
+    modifier: Modifier = Modifier
 ) {
     val playbackController = remember { GrapheneServices.activePlaybackController() }
     val uiState by playbackController.playbackUiState.collectAsState()
@@ -530,10 +559,9 @@ private fun LivePersistentMiniProgressBar(
         label = "persistentMiniProgress"
     )
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(3.dp)
-            .background(tintColor.copy(alpha = 0.22f))
+        modifier = modifier
+            .height(3.dp.sdp)
+            .background(tintColor.copy(alpha = 0.24f))
     ) {
         if (bufferedProgress > 0f) {
             Box(

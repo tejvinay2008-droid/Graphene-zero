@@ -124,7 +124,7 @@ fun EchoPlayerIcon(
     contentDescription: String?,
     tint: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 34.dp
+    size: Dp = 27.dp
 ) {
     if (bitmap != null) {
         Image(

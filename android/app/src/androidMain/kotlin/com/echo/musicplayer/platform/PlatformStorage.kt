@@ -16,6 +16,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 actual object PlatformStorage {
+    private const val PREF_APP_SETTINGS = "graphene_app_preferences"
     private const val PREF_SONG_COVER_CACHE = "echo_song_cover_cache"
     private const val PREF_ARTIST_COVER_CACHE = "echo_artist_cover_cache"
 
@@ -31,6 +32,8 @@ actual object PlatformStorage {
     @Volatile
     private var appContext: Context? = null
     @Volatile
+    private var appPrefs: SharedPreferences? = null
+    @Volatile
     private var songCoverPrefs: SharedPreferences? = null
     @Volatile
     private var artistCoverPrefs: SharedPreferences? = null
@@ -44,6 +47,17 @@ actual object PlatformStorage {
             val appCtx = context.applicationContext
             appContext = appCtx
             cacheRootDir = appCtx.cacheDir
+            getOrInitAppPrefs()
+        }
+    }
+
+    private fun getOrInitAppPrefs(): SharedPreferences? {
+        appPrefs?.let { return it }
+        val ctx = appContext ?: return null
+        return synchronized(cacheWarmLock) {
+            appPrefs ?: ctx.getSharedPreferences(PREF_APP_SETTINGS, Context.MODE_PRIVATE).also {
+                appPrefs = it
+            }
         }
     }
 
@@ -220,11 +234,23 @@ actual object PlatformStorage {
         val mem = inMemoryStore[key]
         if (mem != null) return mem
 
+        val prefs = getOrInitAppPrefs()
+        if (prefs != null && prefs.contains(key)) {
+            val persisted = prefs.getString(key, null)
+            if (persisted != null) {
+                inMemoryStore[key] = persisted
+                return persisted
+            }
+        }
+
         val dir = storageDir ?: return defaultValue
         val file = File(dir, "echo_$key.dat")
-        return if (file.exists()) {
+        return if (file.exists() && file.isFile) {
             try {
-                file.readText().also { inMemoryStore[key] = it }
+                val diskValue = file.readText()
+                inMemoryStore[key] = diskValue
+                prefs?.edit()?.putString(key, diskValue)?.apply()
+                diskValue
             } catch (_: Throwable) {
                 defaultValue
             }
@@ -235,10 +261,19 @@ actual object PlatformStorage {
 
     actual fun setString(key: String, value: String) {
         inMemoryStore[key] = value
+        runCatching {
+            getOrInitAppPrefs()?.edit()?.putString(key, value)?.apply()
+        }
         try {
             val dir = storageDir ?: return
+            if (!dir.exists()) dir.mkdirs()
             val file = File(dir, "echo_$key.dat")
-            file.writeText(value)
+            val tmp = File(dir, "echo_$key.dat.tmp")
+            tmp.writeText(value)
+            if (!tmp.renameTo(file)) {
+                file.writeText(value)
+                tmp.delete()
+            }
         } catch (_: Throwable) {}
     }
 

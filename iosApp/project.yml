@@ -1,0 +1,34 @@
+name: GrapheneZero
+options:
+  bundleIdPrefix: com.echo.musicplayer.zero
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_BITCODE: NO
+    FRAMEWORK_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+targets:
+  GrapheneZero:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: iosApp
+    info:
+      path: iosApp/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.echo.musicplayer.zero.ios
+        PRODUCT_NAME: Graphene Zero
+        INFOPLIST_FILE: iosApp/Info.plist
+    preBuildScripts:
+      - name: Compile GrapheneKit KMP Framework
+        script: |
+          cd "$SRCROOT/../android"
+          ./gradlew :app:embedAndSignAppleFrameworkForXcode
+        basedOnDependencyAnalysis: false

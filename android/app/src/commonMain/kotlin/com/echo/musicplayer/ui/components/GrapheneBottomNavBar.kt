@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,17 +18,21 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.History
@@ -50,10 +55,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -115,53 +124,83 @@ val LocalEchoDockBackdrop = staticCompositionLocalOf<EchoDockBackdropHolder?> { 
 fun EchoFrostedGlassDockSurface(
     shape: Shape,
     modifier: Modifier = Modifier,
-    blurRadiusDp: Dp = 24.dp,
+    blurRadiusDp: Dp = 14.dp,
+    isLiquidTrack: Boolean = false,
+    enableBackdropBlur: Boolean = true,
+    ambientEdgeColor: Color? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val glassSurface = LocalAppGlassSurface.current
     val echoColors = LocalEchoColors.current
     val backdropHolder = LocalEchoDockBackdrop.current
-    val supportsBlur = remember { supportsTrueBackdropBlur() }
+    val supportsBlur = remember(enableBackdropBlur) { enableBackdropBlur && supportsTrueBackdropBlur() }
     val density = LocalDensity.current
     val blurRadiusPx = remember(density, blurRadiusDp) { with(density) { blurRadiusDp.toPx() } }
     val isLightDock = echoColors.isLight && glassSurface.appStyleMode == AppStyleMode.DEFAULT_THEME
+    val showAmbientEdge = ambientEdgeColor != null &&
+        (glassSurface.appStyleMode == AppStyleMode.AMBIENT_THEME || glassSurface.appStyleMode == AppStyleMode.FROST_GLASS_THEME)
 
-    val pillFillColor = remember(isLightDock, glassSurface.appStyleMode) {
+    val pillFillColor = remember(isLightDock, glassSurface.appStyleMode, isLiquidTrack, enableBackdropBlur) {
         if (isLightDock) {
-            Color(0xFFFBFBFB).copy(alpha = 0.52f)
+            if (isLiquidTrack) Color(0xFFF6F5F7).copy(alpha = 0.42f) else Color(0xFFFBFBFB).copy(alpha = 0.72f)
+        } else if (isLiquidTrack) {
+            when (glassSurface.appStyleMode) {
+                AppStyleMode.DEFAULT_THEME -> Color(0xFF161318).copy(alpha = 0.28f)
+                AppStyleMode.AMBIENT_THEME -> Color(0xFF161318).copy(alpha = 0.26f)
+                AppStyleMode.FROST_GLASS_THEME -> Color(0xFF1E1922).copy(alpha = 0.24f)
+            }
+        } else if (!enableBackdropBlur) {
+            Color(0xFF2D2328).copy(alpha = 0.94f)
         } else {
             when (glassSurface.appStyleMode) {
-                AppStyleMode.DEFAULT_THEME -> Color(0xFF1E181B).copy(alpha = 0.44f)
-                AppStyleMode.AMBIENT_THEME -> Color(0xFF1E181B).copy(alpha = 0.42f)
-                AppStyleMode.FROST_GLASS_THEME -> Color(0xFF2D2328).copy(alpha = 0.38f)
+                AppStyleMode.DEFAULT_THEME -> Color(0xFF1E181B).copy(alpha = 0.34f)
+                AppStyleMode.AMBIENT_THEME -> Color(0xFF1E181B).copy(alpha = 0.32f)
+                AppStyleMode.FROST_GLASS_THEME -> Color(0xFF2D2328).copy(alpha = 0.30f)
             }
         }
     }
-    val sheenBrush = remember(isLightDock) {
+    val sheenBrush = remember(isLightDock, isLiquidTrack) {
         if (isLightDock) {
             Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.28f),
-                0.5f to Color.White.copy(alpha = 0.06f),
+                0.0f to Color.White.copy(alpha = 0.36f),
+                0.45f to Color.White.copy(alpha = 0.08f),
                 1.0f to Color.Transparent
+            )
+        } else if (isLiquidTrack) {
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = 0.20f),
+                0.36f to Color.White.copy(alpha = 0.03f),
+                0.80f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = 0.09f)
             )
         } else {
             Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.10f),
+                0.0f to Color.White.copy(alpha = 0.12f),
                 0.45f to Color.White.copy(alpha = 0.02f),
                 1.0f to Color.Transparent
             )
         }
     }
-    val borderBrush = remember(isLightDock) {
+    val borderBrush = remember(isLightDock, isLiquidTrack) {
         if (isLightDock) {
+            Brush.linearGradient(
+                0.0f to Color.White.copy(alpha = 0.88f),
+                0.48f to Color(0xFF2D2328).copy(alpha = 0.16f),
+                1.0f to Color.White.copy(alpha = 0.58f)
+            )
+        } else if (isLiquidTrack) {
             Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.65f),
-                1.0f to Color(0xFF2D2328).copy(alpha = 0.16f)
+                0.0f to Color.White.copy(alpha = 0.54f),
+                0.28f to Color.White.copy(alpha = 0.20f),
+                0.52f to Color.White.copy(alpha = 0.12f),
+                0.80f to Color.White.copy(alpha = 0.16f),
+                1.0f to Color.White.copy(alpha = 0.36f)
             )
         } else {
-            Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.28f),
-                1.0f to Color.White.copy(alpha = 0.08f)
+            Brush.linearGradient(
+                0.0f to Color.White.copy(alpha = 0.38f),
+                0.48f to Color.White.copy(alpha = 0.10f),
+                1.0f to Color.White.copy(alpha = 0.24f)
             )
         }
     }
@@ -173,6 +212,35 @@ fun EchoFrostedGlassDockSurface(
 
     Box(
         modifier = modifier
+            .then(
+                if (showAmbientEdge && ambientEdgeColor != null) {
+                    Modifier.drawBehind {
+                        // Subtle bottom under-glow bleed matching liquid-glass dock ambient reflection
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    ambientEdgeColor.copy(alpha = 0.16f),
+                                    ambientEdgeColor.copy(alpha = 0.06f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 1.15f),
+                                radius = (size.width * 0.52f).coerceAtLeast(size.height * 1.4f)
+                            ),
+                            topLeft = Offset(-size.width * 0.08f, size.height * 0.42f),
+                            size = Size(size.width * 1.16f, size.height * 0.95f)
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .shadow(
+                elevation = 10.dp.sdp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.26f),
+                spotColor = Color.Black.copy(alpha = 0.34f)
+            )
             .onGloballyPositioned { coords ->
                 pillOriginHolder.origin = coords.positionInRoot()
             }
@@ -200,7 +268,35 @@ fun EchoFrostedGlassDockSurface(
                 .matchParentSize()
                 .background(pillFillColor)
                 .background(sheenBrush)
-                .border(width = 1.dp.sdp, brush = borderBrush, shape = shape)
+                .then(
+                    if (showAmbientEdge && ambientEdgeColor != null) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.68f to Color.Transparent,
+                                1.0f to ambientEdgeColor.copy(alpha = 0.14f)
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .border(width = if (isLiquidTrack) 1.15.dp.sdp else 1.15.dp.sdp, brush = borderBrush, shape = shape)
+                .then(
+                    if (showAmbientEdge && ambientEdgeColor != null) {
+                        Modifier.border(
+                            width = 1.dp.sdp,
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                1.0f to ambientEdgeColor.copy(alpha = 0.22f)
+                            ),
+                            shape = shape
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         )
 
         content()
@@ -228,7 +324,9 @@ private val GRAPHENE_BOTTOM_TABS = listOf(
 @Composable
 fun GrapheneBottomNavBarWithSearch(
     currentScreen: EchoScreen,
+    pagerProgress: Float? = null,
     searchIconPosition: SearchIconPosition,
+    ambientEdgeColor: Color? = null,
     onNavigate: (EchoScreen) -> Unit,
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -257,6 +355,8 @@ fun GrapheneBottomNavBarWithSearch(
         ) {
             GrapheneBottomNavBar(
                 currentScreen = currentScreen,
+                pagerProgress = pagerProgress,
+                ambientEdgeColor = ambientEdgeColor,
                 onNavigate = onNavigate,
                 modifier = if (searchIconPosition == SearchIconPosition.BOTTOM) {
                     Modifier
@@ -282,6 +382,7 @@ fun GrapheneBottomNavBarWithSearch(
                     Box(modifier = Modifier.width(searchGap))
                     BottomFrostedSearchButton(
                         size = barHeight,
+                        ambientEdgeColor = ambientEdgeColor,
                         onClick = onSearchClick
                     )
                 }
@@ -291,12 +392,14 @@ fun GrapheneBottomNavBarWithSearch(
 }
 
 /**
- * Compact Graphene Zero liquid-glass bottom pill bar with 1:1 finger-locked continuous dragging,
- * whole-bar expansion spring, velocity-aware snapping, and zero per-frame Compose recompositions.
+ * Compact Graphene Zero optical liquid-glass bottom pill bar with 1:1 finger-locked dragging,
+ * raised refractive lens capsule, per-tab magnification & glow, and velocity-aware snapping.
  */
 @Composable
 fun GrapheneBottomNavBar(
     currentScreen: EchoScreen,
+    pagerProgress: Float? = null,
+    ambientEdgeColor: Color? = null,
     onNavigate: (EchoScreen) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -318,23 +421,31 @@ fun GrapheneBottomNavBar(
     }
     val isGestureActiveState = remember { mutableStateOf(false) }
     val activeDragOffsetPx = remember { mutableFloatStateOf(0f) }
+    val activeVelocityStretch = remember { mutableFloatStateOf(0f) }
 
     val slotWidthPxState = remember { mutableFloatStateOf(0f) }
+    val trackHeightPxState = remember { mutableFloatStateOf(0f) }
     val slotWidthDp = with(density) { slotWidthPxState.floatValue.toDp() }
+    val trackHeightDp = with(density) { trackHeightPxState.floatValue.toDp() }
     val horizontalInsetDp = if (isNarrowPhone) 2.5.dp.sdp else 4.dp.sdp
+    val lensHorizontalBleedDp = if (isNarrowPhone) 1.5.dp.sdp else 2.5.dp.sdp
+    val lensVerticalPopDp = if (isNarrowPhone) 5.dp.sdp else 6.dp.sdp
     val tabIconSize = if (isNarrowPhone) 16.5.dp.sdp else 18.dp.sdp
     val tabLabelFontSize = if (isNarrowPhone) 8.2.sp.ssp else 9.sp.ssp
     val horizontalInsetPx = with(density) { horizontalInsetDp.toPx() }
+    val lensHorizontalBleedPx = with(density) { lensHorizontalBleedDp.toPx() }
+    val maxLiftPx = with(density) { 1.dp.sdp.toPx() }
 
     val barExpandProgress = remember { Animatable(0f) }
     val lensOffsetPx = remember { Animatable(0f) }
     val lensExpandProgress = remember { Animatable(0f) }
+    val lensVelocityStretch = remember { Animatable(0f) }
     val lensAlpha = remember { Animatable(if (settledIndex >= 0) 1f else 0f) }
 
-    val downExpandSpec = remember { spring<Float>(dampingRatio = 0.65f, stiffness = 560f) }
-    val barSettleSpec = remember { spring<Float>(dampingRatio = 0.78f, stiffness = 460f) }
-    val tapGlideSpec = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 620f) }
-    val dragSnapSpec = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 620f) }
+    val downExpandSpec = remember { spring<Float>(dampingRatio = 0.72f, stiffness = 520f) }
+    val barSettleSpec = remember { spring<Float>(dampingRatio = 0.72f, stiffness = 520f) }
+    val tapGlideSpec = remember { spring<Float>(dampingRatio = 0.72f, stiffness = 520f) }
+    val dragSnapSpec = remember { spring<Float>(dampingRatio = 0.72f, stiffness = 520f) }
 
     LaunchedEffect(settledIndex) {
         if (!isGestureActiveState.value) {
@@ -371,45 +482,24 @@ fun GrapheneBottomNavBar(
         }
     }
 
-    val lensFillColor = remember(isLightDock) {
-        if (isLightDock) {
-            Color(0xFF2D2328).copy(alpha = 0.12f)
-        } else {
-            Color.White.copy(alpha = 0.14f)
-        }
-    }
-    val lensSheenBrush = remember(isLightDock) {
-        if (isLightDock) {
-            Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.25f),
-                0.6f to Color.Transparent
-            )
-        } else {
-            Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.14f),
-                0.6f to Color.Transparent
-            )
-        }
-    }
-    val lensRimColor = remember(isLightDock) {
-        if (isLightDock) {
-            Color(0xFF2D2328).copy(alpha = 0.24f)
-        } else {
-            Color.White.copy(alpha = 0.30f)
-        }
-    }
     val activeTint = if (isLightDock) Color(0xFF2D2328) else Color.White
-    val inactiveTint = if (isLightDock) Color(0xFF6B6468) else Color(0xFFADA5A9)
+    val inactiveTint = if (isLightDock) Color(0xFF6B6468).copy(alpha = 0.78f) else Color(0xFFADA5A9).copy(alpha = 0.78f)
+    val trackShape = RoundedCornerShape(32.dp.sdp)
+    val lensShape = RoundedCornerShape(27.dp.sdp)
+    val lensCornerRadiusPx = with(density) { 27.dp.sdp.toPx() }
+    val outerRimStrokePx = with(density) { 1.05.dp.sdp.toPx() }
+    val innerBevelStrokePx = with(density) { 0.85.dp.sdp.toPx() }
+    val innerBevelInsetPx = with(density) { 1.2.dp.sdp.toPx() }
 
-    EchoFrostedGlassDockSurface(
-        shape = CircleShape,
+    Box(
         modifier = modifier
             .graphicsLayer {
                 val p = barExpandProgress.value
-                scaleX = lerp(1.0f, 1.035f, p)
-                scaleY = lerp(1.0f, 1.06f, p)
+                scaleX = lerp(1.0f, 1.028f, p)
+                scaleY = lerp(1.0f, 1.045f, p)
             }
             .onSizeChanged { sz ->
+                trackHeightPxState.floatValue = sz.height.toFloat()
                 val usableW = (sz.width.toFloat() - horizontalInsetPx * 2f).coerceAtLeast(0f)
                 slotWidthPxState.floatValue = if (usableW > 0f) usableW / GRAPHENE_BOTTOM_TABS.size else 0f
             }
@@ -436,6 +526,7 @@ fun GrapheneBottomNavBar(
 
                     // Set active drag starting offset cleanly from current lens position
                     activeDragOffsetPx.floatValue = lensOffsetPx.value
+                    activeVelocityStretch.floatValue = 0f
                     isGestureActiveState.value = true
 
                     var dragged = false
@@ -476,6 +567,10 @@ fun GrapheneBottomNavBar(
                             val clampedOffset = xToClampedOffsetPx(latestX)
                             // Direct primitive float write -> 1:1 GPU tracking at 120fps with zero allocations
                             activeDragOffsetPx.floatValue = clampedOffset
+                            val instVelocity = abs(tracker.calculateVelocity().x)
+                            val targetStretch = (instVelocity / 2200f).coerceIn(0f, 1f)
+                            activeVelocityStretch.floatValue =
+                                activeVelocityStretch.floatValue * 0.65f + targetStretch * 0.35f
                             val hoveredIdx = (clampedOffset / slotW).roundToInt()
                                 .coerceIn(0, GRAPHENE_BOTTOM_TABS.lastIndex)
                             if (hoveredIdx != lastHapticIdx) {
@@ -488,12 +583,15 @@ fun GrapheneBottomNavBar(
                     if (cancelled) {
                         expandAnimJob?.cancel()
                         val cancelX = activeDragOffsetPx.floatValue
+                        val cancelStretch = activeVelocityStretch.floatValue
                         val revertIdx = visualSelectedTabIndex
                         releaseAnimJob = coroutineScope.launch {
                             lensOffsetPx.snapTo(cancelX)
+                            lensVelocityStretch.snapTo(cancelStretch)
                             isGestureActiveState.value = false
                             launch { barExpandProgress.animateTo(0f, barSettleSpec) }
                             launch { lensExpandProgress.animateTo(0f, barSettleSpec) }
+                            launch { lensVelocityStretch.animateTo(0f, barSettleSpec) }
                             if (revertIdx != null) {
                                 launch { lensOffsetPx.animateTo(revertIdx * slotW, dragSnapSpec) }
                             } else {
@@ -505,6 +603,11 @@ fun GrapheneBottomNavBar(
 
                     val velocityX = tracker.calculateVelocity().x
                     val releaseOffsetX = if (dragged) activeDragOffsetPx.floatValue else lensOffsetPx.value
+                    val releaseStretch = if (dragged) {
+                        maxOf(activeVelocityStretch.floatValue, (abs(velocityX) / 2400f).coerceIn(0f, 1f))
+                    } else {
+                        0.32f
+                    }
                     val targetIdx = if (dragged) {
                         val projectedOffset = (releaseOffsetX + velocityX * 0.045f).coerceIn(0f, maxOffset)
                         (projectedOffset / slotW).roundToInt().coerceIn(0, GRAPHENE_BOTTOM_TABS.lastIndex)
@@ -521,6 +624,7 @@ fun GrapheneBottomNavBar(
                     val offsetSpec = if (dragged) dragSnapSpec else tapGlideSpec
                     releaseAnimJob = coroutineScope.launch {
                         lensOffsetPx.snapTo(releaseOffsetX)
+                        lensVelocityStretch.snapTo(releaseStretch)
                         isGestureActiveState.value = false
                         launch {
                             lensOffsetPx.animateTo(
@@ -538,47 +642,154 @@ fun GrapheneBottomNavBar(
                         }
                         launch { barExpandProgress.animateTo(0f, barSettleSpec) }
                         launch { lensExpandProgress.animateTo(0f, barSettleSpec) }
+                        launch { lensVelocityStretch.animateTo(0f, barSettleSpec) }
                     }
-                    onNavigateState.value(GRAPHENE_BOTTOM_TABS[targetIdx].screen)
+            onNavigateState.value(GRAPHENE_BOTTOM_TABS[targetIdx].screen)
                 }
             }
-            .padding(horizontal = horizontalInsetDp, vertical = 4.dp.sdp)
     ) {
+        // Clipped recessed liquid-glass track pill beneath the floating lens
+        EchoFrostedGlassDockSurface(
+            shape = trackShape,
+            isLiquidTrack = true,
+            ambientEdgeColor = ambientEdgeColor,
+            modifier = Modifier.matchParentSize()
+        ) {}
+
+        // Unclipped foreground stage so the optical liquid-glass lens rises visibly above/below the track
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.CenterStart
         ) {
-            // Persistent glossy liquid-glass rounded capsule driven strictly via GPU graphicsLayer
-            if (slotWidthPxState.floatValue > 0f) {
+            if (slotWidthPxState.floatValue > 0f && trackHeightPxState.floatValue > 0f) {
+                val lensWidthDp = slotWidthDp + lensHorizontalBleedDp * 2f
+                val lensHeightDp = trackHeightDp + lensVerticalPopDp
+
                 Box(
                     modifier = Modifier
-                        .width(slotWidthDp)
-                        .fillMaxHeight()
+                        .width(lensWidthDp)
+                        .requiredHeight(lensHeightDp)
                         .graphicsLayer {
-                            translationX = if (isGestureActiveState.value) {
+                            val rawOffset = if (isGestureActiveState.value) {
                                 activeDragOffsetPx.floatValue
                             } else {
                                 lensOffsetPx.value
                             }
+                            translationX = rawOffset + horizontalInsetPx - lensHorizontalBleedPx
                             val p = lensExpandProgress.value
-                            scaleX = lerp(1.0f, 1.14f, p)
-                            scaleY = lerp(1.0f, 1.14f, p)
+                            val stretch = if (isGestureActiveState.value) {
+                                activeVelocityStretch.floatValue
+                            } else {
+                                lensVelocityStretch.value
+                            }
+                            // Stretch horizontally up to 1.14f & pop vertically on touch, compressing smoothly on fast flicks
+                            scaleX = (lerp(1.0f, 1.045f, p) * lerp(1.0f, 1.09f, stretch)).coerceAtMost(1.14f)
+                            scaleY = lerp(1.0f, 1.06f, p) * lerp(1.0f, 0.94f, stretch)
                             alpha = lensAlpha.value
                         }
-                        .clip(CircleShape)
-                        .background(lensFillColor)
-                        .background(lensSheenBrush)
-                        .border(
-                            width = 1.dp.sdp,
-                            color = lensRimColor,
-                            shape = CircleShape
+                        .shadow(
+                            elevation = 8.dp.sdp,
+                            shape = lensShape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = 0.34f),
+                            spotColor = Color.Black.copy(alpha = 0.44f)
                         )
-                )
+                        .clip(lensShape)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val cr = CornerRadius(lensCornerRadiusPx, lensCornerRadiusPx)
+
+                        // 1. Translucent luminous glass core tint (lets blurred page scroll softly beneath)
+                        drawRoundRect(
+                            color = if (isLightDock) {
+                                Color.White.copy(alpha = 0.38f)
+                            } else {
+                                Color(0xFF18151C).copy(alpha = 0.26f)
+                            },
+                            cornerRadius = cr
+                        )
+
+                        // 2. Subtle horizontal edge darkening for curved domed glass feel
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                0.0f to Color.Black.copy(alpha = if (isLightDock) 0.10f else 0.16f),
+                                0.22f to Color.White.copy(alpha = 0.04f),
+                                0.50f to Color.White.copy(alpha = 0.08f),
+                                0.78f to Color.White.copy(alpha = 0.04f),
+                                1.0f to Color.Black.copy(alpha = if (isLightDock) 0.10f else 0.16f)
+                            ),
+                            cornerRadius = cr
+                        )
+
+                        // 3. Soft curved top inner specular crescent (refraction meniscus)
+                        val topCrescentH = h * 0.28f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = if (isLightDock) 0.62f else 0.38f),
+                                0.55f to Color.White.copy(alpha = if (isLightDock) 0.26f else 0.14f),
+                                1.0f to Color.Transparent,
+                                startY = 0f,
+                                endY = topCrescentH
+                            ),
+                            topLeft = Offset(0f, 0f),
+                            size = Size(w, topCrescentH),
+                            cornerRadius = cr
+                        )
+
+                        // 4. Matching softer bottom inner bounce reflection
+                        val botCrescentTop = h * 0.76f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.45f to Color.White.copy(alpha = if (isLightDock) 0.18f else 0.08f),
+                                1.0f to Color.White.copy(alpha = if (isLightDock) 0.48f else 0.24f),
+                                startY = botCrescentTop,
+                                endY = h
+                            ),
+                            topLeft = Offset(0f, botCrescentTop),
+                            size = Size(w, h - botCrescentTop),
+                            cornerRadius = cr
+                        )
+
+                        // 5. Crisp double-rim inner bevel: inset dark shadow + bright outer specular stroke
+                        val insetHalf = innerBevelInsetPx
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = if (isLightDock) 0.16f else 0.38f),
+                            topLeft = Offset(insetHalf, insetHalf),
+                            size = Size((w - insetHalf * 2f).coerceAtLeast(0f), (h - insetHalf * 2f).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius(
+                                (lensCornerRadiusPx - insetHalf).coerceAtLeast(0f),
+                                (lensCornerRadiusPx - insetHalf).coerceAtLeast(0f)
+                            ),
+                            style = Stroke(width = innerBevelStrokePx)
+                        )
+                        val strokeHalf = outerRimStrokePx * 0.5f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = if (isLightDock) 0.92f else 0.72f),
+                                0.42f to Color.White.copy(alpha = if (isLightDock) 0.32f else 0.18f),
+                                0.64f to Color.White.copy(alpha = if (isLightDock) 0.28f else 0.15f),
+                                1.0f to Color.White.copy(alpha = if (isLightDock) 0.80f else 0.54f)
+                            ),
+                            topLeft = Offset(strokeHalf, strokeHalf),
+                            size = Size((w - outerRimStrokePx).coerceAtLeast(0f), (h - outerRimStrokePx).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius(
+                                (lensCornerRadiusPx - strokeHalf).coerceAtLeast(0f),
+                                (lensCornerRadiusPx - strokeHalf).coerceAtLeast(0f)
+                            ),
+                            style = Stroke(width = outerRimStrokePx)
+                        )
+                    }
+                }
             }
 
-            // 5 evenly spaced navigation tabs with continuous 120fps proximity swell & tint crossfade
+            // 5 evenly spaced navigation tabs with continuous 120fps proximity swell, lift & soft active glow
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalInsetDp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GRAPHENE_BOTTOM_TABS.forEachIndexed { index, tab ->
@@ -588,7 +799,6 @@ fun GrapheneBottomNavBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(CircleShape)
                             .graphicsLayer {
                                 val slotW = slotWidthPxState.floatValue
                                 val curOffset = if (isGestureActiveState.value) {
@@ -602,14 +812,47 @@ fun GrapheneBottomNavBar(
                                     -10f
                                 }
                                 val proximity = (1f - abs(activeSlot - index)).coerceIn(0f, 1f)
-                                val itemScale = lerp(1.0f, 1.12f, proximity)
+                                val itemScale = lerp(1.0f, 1.14f, proximity)
                                 scaleX = itemScale
                                 scaleY = itemScale
+                                translationY = lerp(0f, -maxLiftPx, proximity)
                             }
                             .padding(horizontal = if (isNarrowPhone) 1.dp.sdp else 2.dp.sdp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Base inactive tint layer (#ADA5A9 in dark / #6B6468 in light)
+                        // Subtle radial white icon glow inside lens
+                        if (!isLightDock) {
+                            Box(
+                                modifier = Modifier
+                                    .size(tabIconSize * 1.9f)
+                                    .graphicsLayer {
+                                        val slotW = slotWidthPxState.floatValue
+                                        val curOffset = if (isGestureActiveState.value) {
+                                            activeDragOffsetPx.floatValue
+                                        } else {
+                                            lensOffsetPx.value
+                                        }
+                                        val activeSlot = if (slotW > 0f && lensAlpha.value > 0.05f) {
+                                            curOffset / slotW
+                                        } else {
+                                            -10f
+                                        }
+                                        val proximity = (1f - abs(activeSlot - index)).coerceIn(0f, 1f)
+                                        alpha = proximity
+                                        translationY = -maxLiftPx * 2.5f
+                                    }
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = 0.24f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
+                            )
+                        }
+
+                        // Base inactive tint layer (#ADA5A9 at 78% alpha)
                         Column(
                             modifier = Modifier.graphicsLayer {
                                 val slotW = slotWidthPxState.floatValue
@@ -647,7 +890,7 @@ fun GrapheneBottomNavBar(
                             )
                         }
 
-                        // Active bright tint layer (#FFFFFF in dark / #2D2328 in light) smoothly crossfaded via GPU alpha
+                        // Active crisp luminous tint layer (#FFFFFF) inside optical lens
                         Column(
                             modifier = Modifier.graphicsLayer {
                                 val slotW = slotWidthPxState.floatValue
@@ -694,6 +937,7 @@ fun GrapheneBottomNavBar(
 @Composable
 private fun BottomFrostedSearchButton(
     size: Dp,
+    ambientEdgeColor: Color? = null,
     onClick: () -> Unit
 ) {
     val glassSurface = LocalAppGlassSurface.current
@@ -704,6 +948,8 @@ private fun BottomFrostedSearchButton(
 
     EchoFrostedGlassDockSurface(
         shape = CircleShape,
+        isLiquidTrack = true,
+        ambientEdgeColor = ambientEdgeColor,
         modifier = Modifier
             .size(size)
             .echoPressScale(interaction, 0.90f)

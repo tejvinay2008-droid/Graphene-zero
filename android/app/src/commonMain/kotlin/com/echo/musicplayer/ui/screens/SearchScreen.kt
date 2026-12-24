@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -165,6 +166,9 @@ fun SearchScreen(
     onOpenDownloads: () -> Unit = {},
     onBackClick: () -> Unit = {},
     initialQuery: String = "",
+    initialFilter: SearchFilterType = SearchFilterType.SONGS,
+    onQueryChange: (String) -> Unit = {},
+    onFilterChange: (SearchFilterType) -> Unit = {},
     modifier: Modifier = Modifier,
     repository: MusicRepository = MusicRepository.instance
 ) {
@@ -198,8 +202,8 @@ fun SearchScreen(
         onlineSearchRepo?.liveSuggestions ?: remember { MutableStateFlow(emptyList()) }
         ).collectAsState()
 
-    var searchQuery by remember { mutableStateOf(initialQuery) }
-    var selectedOnlineFilter by remember { mutableStateOf(SearchFilterType.SONGS) }
+    var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var selectedOnlineFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
     var selectedMoreTrack by remember { mutableStateOf<Track?>(null) }
     var selectedMoreOnlineTrack by remember { mutableStateOf<OnlineTrack?>(null) }
     var selectedDetailsOnlineTrack by remember { mutableStateOf<OnlineTrack?>(null) }
@@ -228,6 +232,9 @@ fun SearchScreen(
     val dismissKeyboard: () -> Unit = {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
+    }
+    DisposableEffect(Unit) {
+        onDispose { dismissKeyboard() }
     }
     val playlistActionState = rememberEchoOnlineActionState(
         onOpenNowPlaying = onOpenNowPlaying,
@@ -392,7 +399,10 @@ fun SearchScreen(
 
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = {
+                        searchQuery = it
+                        onQueryChange(it)
+                    },
                     textStyle = TextStyle(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
@@ -420,6 +430,7 @@ fun SearchScreen(
                             IconButton(
                                 onClick = {
                                     searchQuery = ""
+                                    onQueryChange("")
                                     onlineTriggerTick++
                                 },
                                 modifier = Modifier.size(34.dp)
@@ -501,6 +512,7 @@ fun SearchScreen(
                         dismissKeyboard()
                         openedContextTitle = null
                         selectedOnlineFilter = filter
+                        onFilterChange(filter)
                         val activeTrimmed = searchQuery.trim()
                         if (activeTrimmed.isNotEmpty()) {
                             scope.launch {
@@ -550,7 +562,7 @@ fun SearchScreen(
                         if (recentOnlineSearches.isNotEmpty()) {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 96.dp)
+                                contentPadding = PaddingValues(bottom = 112.dp.sdp)
                             ) {
                                 item {
                                     OnlineRecentSearchesRow(
@@ -679,7 +691,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .then(tabletWidthModifier)
                                 .fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 96.dp.sdp)
+                            contentPadding = PaddingValues(bottom = 112.dp.sdp)
                         ) {
                             if (onlineSuggestions.isNotEmpty()) {
                                 item {

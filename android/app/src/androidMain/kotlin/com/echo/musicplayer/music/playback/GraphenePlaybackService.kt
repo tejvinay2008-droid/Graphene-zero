@@ -226,6 +226,10 @@ class GraphenePlaybackService : MediaSessionService() {
             setMediaNotificationProvider(notifProvider)
         }
 
+        com.echo.musicplayer.platform.PlatformStorage.init(applicationContext.filesDir, applicationContext)
+        com.echo.musicplayer.platform.PlatformSongStorage.init(applicationContext.filesDir, applicationContext)
+        val prefs = EchoPreferencesManager.instance
+        prefs.reloadPersistedPreferences()
         PlatformAudioEffectManager.restorePersistedSettings()
 
         val audioAttributes = AudioAttributes.Builder()
@@ -233,7 +237,6 @@ class GraphenePlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val prefs = EchoPreferencesManager.instance
         GrapheneContainer.init(applicationContext)
         com.echo.musicplayer.widget.GrapheneWidgetManager.startObserving(applicationContext)
         val httpFactory = GrapheneOkHttpDataSourceFactory(GrapheneContainer.streamingOkHttpClient)

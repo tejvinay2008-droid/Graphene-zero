@@ -51,8 +51,8 @@ import androidx.compose.ui.unit.sp
 import com.echo.musicplayer.settings.EchoPreferencesManager
 import com.echo.musicplayer.ui.image.CoverMediaType
 import com.echo.musicplayer.ui.image.GrapheneCoverMedia
-import com.echo.musicplayer.ui.image.PREVIEW_URI_DOLBY_ATMOS_GIF
-import com.echo.musicplayer.ui.image.PREVIEW_URI_SPATIAL_AUDIO_VIDEO
+import com.echo.musicplayer.ui.image.PREVIEW_URI_LOSSLESS_AUDIO_GIF
+import com.echo.musicplayer.ui.image.PREVIEW_URI_SPATIAL_AUDIO_GIF
 import com.echo.musicplayer.ui.theme.EchoBorder
 import com.echo.musicplayer.ui.theme.EchoSurface
 import com.echo.musicplayer.ui.theme.EchoSurfaceVariant
@@ -84,7 +84,7 @@ fun EqualizerDialog(
     val selectedPreset by com.echo.musicplayer.audiofx.PlatformAudioEffectManager.activePreset.collectAsState()
     val bandLevels by com.echo.musicplayer.audiofx.PlatformAudioEffectManager.bandLevels.collectAsState()
     val eightDAudioEnabled by prefs.eightDAudioEnabled.collectAsState()
-    val dolbyAtmosEnabled by prefs.dolbyAtmosEnabled.collectAsState()
+    val losslessAudioEnabled by prefs.losslessAudioEnabled.collectAsState()
 
     val updatePreset = { preset: String ->
         onSelectPreset(preset)
@@ -278,20 +278,20 @@ fun EqualizerDialog(
                 SpatialDspPreviewCard(
                     title = "Spatial Audio",
                     subtitle = "360° orbit & room depth",
-                    coverUri = PREVIEW_URI_SPATIAL_AUDIO_VIDEO,
-                    mediaType = CoverMediaType.VIDEO,
+                    coverUri = PREVIEW_URI_SPATIAL_AUDIO_GIF,
+                    mediaType = CoverMediaType.GIF,
                     isEnabled = eightDAudioEnabled,
                     onClick = { prefs.toggleEightDAudio() },
                     modifier = Modifier.weight(1f)
                 )
 
                 SpatialDspPreviewCard(
-                    title = "Dolby Atmos",
-                    subtitle = "Stereo width & presence",
-                    coverUri = PREVIEW_URI_DOLBY_ATMOS_GIF,
+                    title = "Lossless Audio",
+                    subtitle = "High-clarity bit-perfect PCM",
+                    coverUri = PREVIEW_URI_LOSSLESS_AUDIO_GIF,
                     mediaType = CoverMediaType.GIF,
-                    isEnabled = dolbyAtmosEnabled,
-                    onClick = { prefs.toggleDolbyAtmos() },
+                    isEnabled = losslessAudioEnabled,
+                    onClick = { prefs.toggleLosslessAudio() },
                     modifier = Modifier.weight(1f)
                 )
             }

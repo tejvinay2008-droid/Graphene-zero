@@ -19,3 +19,13 @@ expect fun AnimatedGifArtwork(
     modifier: Modifier = Modifier,
     onIntrinsicRatioResolved: ((Float) -> Unit)? = null
 ): Boolean
+
+@Composable
+expect fun PlatformBundledImageAsset(
+    assetUri: String,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    alignment: Alignment,
+    modifier: Modifier = Modifier,
+    onIntrinsicRatioResolved: ((Float) -> Unit)? = null
+): Boolean

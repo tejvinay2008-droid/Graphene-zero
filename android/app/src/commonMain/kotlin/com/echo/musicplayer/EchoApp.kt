@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -234,18 +235,23 @@ fun EchoApp(
     var isHomeSearchOpen by remember { mutableStateOf(false) }
     var showMostListenedCoverSheet by remember { mutableStateOf(false) }
     var isProfileModalSheetOpen by remember { mutableStateOf(false) }
+    var isWrappedStoryOpen by remember { mutableStateOf(false) }
     var activeInlineSearchScreen by remember { mutableStateOf<EchoScreen?>(null) }
     var searchQueryState by remember { mutableStateOf(initialSearchQuery) }
+    var searchFilterState by remember { mutableStateOf(com.echo.musicplayer.music.domain.SearchFilterType.SONGS) }
+    val globalOverlaySearchController = com.echo.musicplayer.music.search.rememberScopedOnlineSearchController(
+        com.echo.musicplayer.music.search.SearchContextScope.ALL
+    )
     var showRationaleDialog by remember { mutableStateOf(false) }
 
-    // Clear inline or overlay search on back
-    EchoBackHandler(enabled = isSearchOpen) {
+    // Clear inline or overlay search on back only when Search is the active top overlay (never steal Back from NowPlaying)
+    EchoBackHandler(enabled = isSearchOpen && !isMenuOpen && currentScreen != EchoScreen.NowPlaying) {
         isSearchOpen = false
     }
-    EchoBackHandler(enabled = isHomeSearchOpen && !isMenuOpen) {
+    EchoBackHandler(enabled = isHomeSearchOpen && !isMenuOpen && currentScreen != EchoScreen.NowPlaying) {
         isHomeSearchOpen = false
     }
-    EchoBackHandler(enabled = !isSearchOpen && !isHomeSearchOpen && !isMenuOpen && activeInlineSearchScreen != null) {
+    EchoBackHandler(enabled = !isSearchOpen && !isHomeSearchOpen && !isMenuOpen && currentScreen != EchoScreen.NowPlaying && activeInlineSearchScreen != null) {
         activeInlineSearchScreen = null
     }
 
@@ -350,6 +356,11 @@ fun EchoApp(
         pageCount = { pagerScreens.size }
     )
     val isPagerScreen = currentScreen in pagerScreens
+    LaunchedEffect(isPagerScreen, pagerState.currentPage) {
+        if (!isPagerScreen || pagerScreens[pagerState.currentPage] != EchoScreen.History) {
+            isWrappedStoryOpen = false
+        }
+    }
 
     // Sync user swipe settle -> currentScreen (single directional sync, zero rebound loop)
     LaunchedEffect(pagerState) {
@@ -383,19 +394,8 @@ fun EchoApp(
             stiffness = 420f
         )
     }
-    val jumpSettlingProgress = remember { Animatable(1f) }
-    var isScreenSwitchSettling by remember { mutableStateOf(false) }
-    LaunchedEffect(currentScreen) {
-        isScreenSwitchSettling = true
-        delay(95L)
-        isScreenSwitchSettling = false
-    }
     val isUiTransitioning by remember(pagerState) {
-        derivedStateOf {
-            pagerState.isScrollInProgress ||
-                jumpSettlingProgress.value < 0.999f ||
-                isScreenSwitchSettling
-        }
+        derivedStateOf { pagerState.isScrollInProgress }
     }
 
     LaunchedEffect(externalOpenPlayerTick) {
@@ -429,17 +429,13 @@ fun EchoApp(
         }
         if (targetPageIdx >= 0 && pagerState.currentPage != targetPageIdx) {
             coroutineScope.launch {
-                jumpSettlingProgress.snapTo(0f)
                 pagerState.scrollToPage(targetPageIdx)
-                jumpSettlingProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
-                )
             }
         }
     }
 
     val popBack: () -> Unit = {
+        val leavingScreen = currentScreen
         val prevScreen = if (backStack.size > 1) {
             backStack.removeAt(backStack.lastIndex)
             backStack.last()
@@ -448,18 +444,21 @@ fun EchoApp(
             backStack.add(EchoScreen.Home)
             EchoScreen.Home
         }
-        isHomeSearchOpen = false
+        val returningFromOverlay = leavingScreen == EchoScreen.NowPlaying ||
+            leavingScreen == EchoScreen.Lyrics ||
+            leavingScreen == EchoScreen.Directory ||
+            leavingScreen == EchoScreen.MostListened ||
+            leavingScreen == EchoScreen.Profile
+        if (!returningFromOverlay) {
+            isHomeSearchOpen = false
+            isSearchOpen = false
+        }
         currentScreen = prevScreen
         val targetPageIdx = pagerScreens.indexOf(prevScreen)
         // Return immediately without disturbing active sub-detail or saved list scroll position
         if (targetPageIdx >= 0 && pagerState.currentPage != targetPageIdx) {
             coroutineScope.launch {
-                jumpSettlingProgress.snapTo(0f)
                 pagerState.scrollToPage(targetPageIdx)
-                jumpSettlingProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
-                )
             }
         }
     }
@@ -497,18 +496,9 @@ fun EchoApp(
     }
 
     val fluidFadeEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-    val blurRadius by animateDpAsState(
-        targetValue = if (isMenuOpen) 16.dp else 0.dp,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 400f
-        ),
-        label = "blurRadius"
-    )
-
     val overlayAlpha by animateFloatAsState(
         targetValue = if (isMenuOpen) 0.65f else 0f,
-        animationSpec = tween(durationMillis = 250, easing = fluidFadeEasing),
+        animationSpec = tween(durationMillis = 200, easing = fluidFadeEasing),
         label = "overlayAlpha"
     )
 
@@ -582,6 +572,9 @@ fun EchoApp(
                     }
                     .drawWithContent {
                         if (supportsDockBackdropBlur &&
+                            !isUiTransitioning &&
+                            isPagerScreen &&
+                            !isMenuOpen &&
                             !isNowPlayingFullscreen &&
                             !isSearchOpen &&
                             !isHomeSearchOpen &&
@@ -630,9 +623,9 @@ fun EchoApp(
                         fallbackSecondary = backdropFallbackSecondary,
                         isVideoActive = false,
                         enableLiveVideoSampling = false,
-                        blurRadiusPx = 92f,
-                        frostedVeilAlpha = 0.30f,
-                        amplifyAmbientDiffusion = true,
+                        blurRadiusPx = 28f,
+                        frostedVeilAlpha = 0.16f,
+                        amplifyAmbientDiffusion = false,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -644,29 +637,16 @@ fun EchoApp(
                     scaleY = revealScale
                     alpha = if (showLaunchOverlay) revealAlpha else 1f
                 }
-                .let { base ->
-                    if (blurRadius >= 1.dp) base.blur(radius = blurRadius) else base
-                }
 
-            // Main Screen Content with Dynamic Blur (never expose dockBackdropHolder recursively inside recorded subtree)
+            // Main Screen Content isolated from dockBackdropHolder recording
             CompositionLocalProvider(LocalEchoDockBackdrop provides null) {
             Box(modifier = contentModifier) {
                 val hidePagerBehindOverlay = !isPagerScreen || isSearchOpen
-                val pagerContainerAlpha by animateFloatAsState(
-                    targetValue = if (hidePagerBehindOverlay) 0f else 1f,
-                    animationSpec = tween(
-                        durationMillis = if (currentScreen == EchoScreen.Profile) 0 else 120,
-                        easing = fluidFadeEasing
-                    ),
-                    label = "pagerContainerAlpha"
-                )
+                val pagerContainerAlpha = if (hidePagerBehindOverlay) 0f else 1f
                 // Base Horizontal Pager for primary pages (Home <-> Playlist <-> Artist <-> History <-> Settings)
-                val pagerBeyondCount = remember {
-                    if (com.echo.musicplayer.ui.image.PlatformArtworkCache.isLowRamDevice()) 1 else 4
-                }
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = pagerBeyondCount,
+                    beyondViewportPageCount = 4,
                     key = { page -> pagerScreens[page].route },
                     userScrollEnabled = false,
                     flingBehavior = PagerDefaults.flingBehavior(
@@ -677,8 +657,7 @@ fun EchoApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val jumpP = jumpSettlingProgress.value
-                            alpha = pagerContainerAlpha * lerp(0.92f, 1f, jumpP)
+                            alpha = pagerContainerAlpha
                         }
                 ) { page ->
                     val pageScreen = pagerScreens[page]
@@ -686,20 +665,7 @@ fun EchoApp(
                     CompositionLocalProvider(
                         com.echo.musicplayer.ui.components.LocalEchoBottomBarPadding provides pageBottomPadding
                     ) {
-                        Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val rawOffset = pagerState.getOffsetDistanceInPages(page)
-                                val pageOffset = rawOffset.absoluteValue.coerceIn(0f, 1f)
-                                alpha = lerp(1f, 0.92f, pageOffset)
-                                val scale = lerp(1f, 0.985f, pageOffset)
-                                scaleX = scale
-                                scaleY = scale
-                                // Subtle depth parallax inside draw layer, strictly zero when settled
-                                translationX = rawOffset * (1f - pageOffset) * size.width * 0.014f
-                            }
-                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                         when (pageScreen) {
                             EchoScreen.Home -> {
                                 HomeScreen(
@@ -769,6 +735,13 @@ fun EchoApp(
                                         originatingScreen = EchoScreen.History
                                         navigateTo(EchoScreen.NowPlaying)
                                     },
+                                    onOpenHome = {
+                                        navigateTo(EchoScreen.Home)
+                                    },
+                                    onOpenSearch = {
+                                        isHomeSearchOpen = true
+                                    },
+                                    onStoryVisibilityChanged = { isWrappedStoryOpen = it },
                                     showBackgroundGrid = false
                                 )
                             }
@@ -798,36 +771,36 @@ fun EchoApp(
                 // Overlay Transition Layer for non-pager screens (NowPlaying, Lyrics, Directory, Search, MostListened)
                 val playerSpringOffsetSpec = remember {
                     spring<IntOffset>(
-                        dampingRatio = 0.88f,
-                        stiffness = 480f
+                        dampingRatio = 0.86f,
+                        stiffness = 500f
                     )
                 }
                 val playerSpringFloatSpec = remember {
                     spring<Float>(
-                        dampingRatio = 0.88f,
-                        stiffness = 480f
+                        dampingRatio = 0.86f,
+                        stiffness = 500f
                     )
                 }
                 AnimatedContent(
                     targetState = if (isPagerScreen) null else currentScreen,
                     transitionSpec = {
                         if (targetState == EchoScreen.NowPlaying) {
-                            (slideInVertically(animationSpec = playerSpringOffsetSpec) { (it * 0.20f).toInt() } +
+                            (slideInVertically(animationSpec = playerSpringOffsetSpec) { (it * 0.28f).toInt() } +
                                     scaleIn(
-                                        initialScale = 0.96f,
+                                        initialScale = 0.93f,
                                         animationSpec = playerSpringFloatSpec
                                     ) +
-                                    fadeIn(animationSpec = tween(260, easing = fluidFadeEasing)))
+                                    fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)))
                                 .togetherWith(ExitTransition.None)
                         } else if (initialState == EchoScreen.NowPlaying && targetState == null) {
                             EnterTransition.None
                                 .togetherWith(
-                                    slideOutVertically(animationSpec = playerSpringOffsetSpec) { (it * 0.20f).toInt() } +
+                                    slideOutVertically(animationSpec = playerSpringOffsetSpec) { (it * 0.28f).toInt() } +
                                             scaleOut(
-                                                targetScale = 0.96f,
+                                                targetScale = 0.93f,
                                                 animationSpec = playerSpringFloatSpec
                                             ) +
-                                            fadeOut(animationSpec = tween(250, easing = fluidFadeEasing))
+                                            fadeOut(animationSpec = tween(190, easing = FastOutSlowInEasing))
                                 )
                         } else {
                             (fadeIn(animationSpec = tween(260, easing = fluidFadeEasing)) +
@@ -906,6 +879,9 @@ fun EchoApp(
                             SearchScreen(
                                 currentTrack = currentTrack,
                                 initialQuery = searchQueryState,
+                                initialFilter = searchFilterState,
+                                onQueryChange = { searchQueryState = it },
+                                onFilterChange = { searchFilterState = it },
                                 onTrackSelect = { track ->
                                     selectTrack(track)
                                     originatingScreen = EchoScreen.Search
@@ -992,7 +968,7 @@ fun EchoApp(
 
             // Unified Frost Blur Home Search overlay across Playlist overview, Artist, History, Settings, Most Listened & Player
             AnimatedVisibility(
-                visible = isHomeSearchOpen,
+                visible = isHomeSearchOpen && !isNowPlayingFullscreen && !isMenuOpen,
                 enter = fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
                         scaleIn(initialScale = 0.98f, animationSpec = spring(0.88f, 480f)),
                 exit = fadeOut(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
@@ -1002,11 +978,58 @@ fun EchoApp(
                 EchoReusableHomeSearchOverlay(
                     currentTrack = currentTrack,
                     onOpenNowPlaying = {
-                        isHomeSearchOpen = false
                         originatingScreen = if (isPagerScreen) pagerScreens[pagerState.currentPage] else currentScreen
                         navigateTo(EchoScreen.NowPlaying)
                     },
-                    onCloseSearch = { isHomeSearchOpen = false }
+                    onCloseSearch = { isHomeSearchOpen = false },
+                    searchController = globalOverlaySearchController
+                )
+            }
+
+            // Full-screen Search Overlay rendered before bottom Mini-Player so persistent Mini-Player remains interactive above it
+            AnimatedVisibility(
+                visible = isSearchOpen && !isNowPlayingFullscreen && !isMenuOpen,
+                enter = fadeIn(animationSpec = tween(200, easing = fluidFadeEasing)) +
+                        scaleIn(initialScale = 0.98f, animationSpec = spring(0.88f, 480f)),
+                exit = fadeOut(animationSpec = tween(170, easing = fluidFadeEasing)) +
+                        scaleOut(targetScale = 0.98f, animationSpec = tween(170, easing = fluidFadeEasing)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                SearchScreen(
+                    currentTrack = currentTrack,
+                    initialQuery = searchQueryState,
+                    initialFilter = searchFilterState,
+                    onQueryChange = { searchQueryState = it },
+                    onFilterChange = { searchFilterState = it },
+                    onTrackSelect = { track ->
+                        selectTrack(track)
+                        originatingScreen = currentScreen
+                        navigateTo(EchoScreen.NowPlaying)
+                    },
+                    onOpenNowPlaying = {
+                        originatingScreen = currentScreen
+                        navigateTo(EchoScreen.NowPlaying)
+                    },
+                    onOpenDownloads = {
+                        isSearchOpen = false
+                        originatingScreen = currentScreen
+                        repository.setActivePlaylistDetailId(PLAYLIST_DOWNLOAD_ID)
+                        navigateTo(EchoScreen.Playlist)
+                    },
+                    onArtistSelect = { artist ->
+                        isSearchOpen = false
+                        originatingScreen = currentScreen
+                        navigateTo(EchoScreen.Artists)
+                    },
+                    onAlbumSelect = { _ ->
+                        isSearchOpen = false
+                    },
+                    onPlaylistSelect = { playlist ->
+                        isSearchOpen = false
+                        originatingScreen = currentScreen
+                        navigateTo(EchoScreen.Playlist)
+                    },
+                    onBackClick = { isSearchOpen = false }
                 )
             }
 
@@ -1024,12 +1047,11 @@ fun EchoApp(
             EchoBottomChromeContainer(
                 isPagerScreen = isPagerScreen,
                 currentScreen = currentScreen,
-                isNowPlayingFullscreen = isNowPlayingFullscreen || isProfileModalSheetOpen,
+                isNowPlayingFullscreen = isNowPlayingFullscreen || isProfileModalSheetOpen || isWrappedStoryOpen || shouldShowTasteOnboarding,
                 isMenuOpen = isMenuOpen,
                 isSearchOverlayVisible = isSearchOpen ||
                     isHomeSearchOpen ||
-                    activeInlineSearchScreen == EchoScreen.Home ||
-                    shouldShowTasteOnboarding,
+                    activeInlineSearchScreen == EchoScreen.Home,
                 isPlaybackDismissed = isPlaybackDismissed,
                 pagerState = pagerState,
                 pagerScreens = pagerScreens,
@@ -1049,6 +1071,7 @@ fun EchoApp(
                 onNavigate = { screen ->
                     isMenuOpen = false
                     isHomeSearchOpen = false
+                    isSearchOpen = false
                     if (screen == EchoScreen.Playlist) {
                         repository.setActivePlaylistDetailId(null)
                     } else if (screen == EchoScreen.Artists) {
@@ -1075,85 +1098,48 @@ fun EchoApp(
             }
 
             // Custom Expanding Header Navigation isolated from pager recomposition during swipes
-            EchoHeaderContainer(
-                isPagerScreen = isPagerScreen,
-                currentScreen = currentScreen,
-                originatingScreen = originatingScreen,
-                pagerState = pagerState,
-                pagerScreens = pagerScreens,
-                isMenuOpen = isMenuOpen,
-                showSearchIcon = searchIconPosition == SearchIconPosition.HEADER,
-                onToggleExpanded = toggleMenu,
-                onNavigate = { screen ->
-                    isMenuOpen = false
-                    isHomeSearchOpen = false
-                    if (screen == EchoScreen.Playlist) {
-                        repository.setActivePlaylistDetailId(null)
-                    } else if (screen == EchoScreen.Artists) {
-                        repository.setActiveArtistDetailId(null)
-                    }
-                    navigateTo(screen)
-                },
-                onSearchClick = onTriggerSearch,
-                initialMenuScrollToBottom = initialMenuScrollToBottom,
-                repository = repository
-            )
+            if (!isWrappedStoryOpen) {
+                EchoHeaderContainer(
+                    isPagerScreen = isPagerScreen,
+                    currentScreen = currentScreen,
+                    originatingScreen = originatingScreen,
+                    pagerState = pagerState,
+                    pagerScreens = pagerScreens,
+                    isMenuOpen = isMenuOpen,
+                    showSearchIcon = searchIconPosition == SearchIconPosition.HEADER,
+                    onToggleExpanded = toggleMenu,
+                    onNavigate = { screen ->
+                        isMenuOpen = false
+                        isHomeSearchOpen = false
+                        isSearchOpen = false
+                        if (screen == EchoScreen.Playlist) {
+                            repository.setActivePlaylistDetailId(null)
+                        } else if (screen == EchoScreen.Artists) {
+                            repository.setActiveArtistDetailId(null)
+                        }
+                        navigateTo(screen)
+                    },
+                    onSearchClick = onTriggerSearch,
+                    initialMenuScrollToBottom = initialMenuScrollToBottom,
+                    repository = repository
+                )
+            }
 
             // Higher-priority BackHandlers registered AFTER HorizontalPager so NowPlaying & Menu always win
-            EchoBackHandler(enabled = !isPagerScreen && !isMenuOpen && !isSearchOpen) {
+            EchoBackHandler(enabled = isNowPlayingFullscreen && !isMenuOpen) {
                 popBack()
             }
-            EchoBackHandler(enabled = isMenuOpen && !isSearchOpen) {
+            EchoBackHandler(enabled = !isPagerScreen && !isNowPlayingFullscreen && !isMenuOpen && !isSearchOpen && !isHomeSearchOpen) {
+                popBack()
+            }
+            EchoBackHandler(enabled = isMenuOpen) {
                 isMenuOpen = false
             }
-            EchoBackHandler(enabled = isSearchOpen) {
+            EchoBackHandler(enabled = isSearchOpen && !isNowPlayingFullscreen && !isMenuOpen) {
                 isSearchOpen = false
             }
-
-            // Full-screen Search Overlay when search button is tapped
-            AnimatedVisibility(
-                visible = isSearchOpen,
-                enter = fadeIn(animationSpec = tween(200, easing = fluidFadeEasing)) +
-                        scaleIn(initialScale = 0.98f, animationSpec = spring(0.88f, 480f)),
-                exit = fadeOut(animationSpec = tween(170, easing = fluidFadeEasing)) +
-                        scaleOut(targetScale = 0.98f, animationSpec = tween(170, easing = fluidFadeEasing)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                SearchScreen(
-                    currentTrack = currentTrack,
-                    initialQuery = searchQueryState,
-                    onTrackSelect = { track ->
-                        selectTrack(track)
-                        isSearchOpen = false
-                        originatingScreen = currentScreen
-                        navigateTo(EchoScreen.NowPlaying)
-                    },
-                    onOpenNowPlaying = {
-                        isSearchOpen = false
-                        originatingScreen = currentScreen
-                        navigateTo(EchoScreen.NowPlaying)
-                    },
-                    onOpenDownloads = {
-                        isSearchOpen = false
-                        originatingScreen = currentScreen
-                        repository.setActivePlaylistDetailId(PLAYLIST_DOWNLOAD_ID)
-                        navigateTo(EchoScreen.Playlist)
-                    },
-                    onArtistSelect = { artist ->
-                        isSearchOpen = false
-                        originatingScreen = currentScreen
-                        navigateTo(EchoScreen.Artists)
-                    },
-                    onAlbumSelect = { _ ->
-                        isSearchOpen = false
-                    },
-                    onPlaylistSelect = { playlist ->
-                        isSearchOpen = false
-                        originatingScreen = currentScreen
-                        navigateTo(EchoScreen.Playlist)
-                    },
-                    onBackClick = { isSearchOpen = false }
-                )
+            EchoBackHandler(enabled = isHomeSearchOpen && !isNowPlayingFullscreen && !isMenuOpen) {
+                isHomeSearchOpen = false
             }
 
             // Scanning Progress Dialog (only after initial launch overlay dismisses)
@@ -1245,10 +1231,15 @@ private fun BoxScope.EchoBottomChromeContainer(
             if (isPagerScreen) pagerScreens[pagerState.currentPage] else currentScreen
         }
     }
+    val density = LocalDensity.current
+    val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
     val hasPlayableTrack = !isPlaybackDismissed && currentTrack.id != "none"
-    val isOverlayCoveringBottom = isNowPlayingFullscreen || isMenuOpen || isSearchOverlayVisible
-    val showBottomNav = isPagerScreen && !isOverlayCoveringBottom
-    val showMiniBar = hasPlayableTrack && !isOverlayCoveringBottom
+    val isOverlayCoveringBottomNav = isNowPlayingFullscreen || isMenuOpen || isSearchOverlayVisible
+    val showBottomNav = isPagerScreen && !isOverlayCoveringBottomNav
+    val showMiniBar = hasPlayableTrack &&
+        !isNowPlayingFullscreen &&
+        !isMenuOpen &&
+        !(isSearchOverlayVisible && isKeyboardOpen)
 
     val barVisibilitySpring = remember { spring<Float>(dampingRatio = 0.88f, stiffness = 480f) }
     val miniBarAlpha by animateFloatAsState(
@@ -1261,7 +1252,6 @@ private fun BoxScope.EchoBottomChromeContainer(
         animationSpec = barVisibilitySpring,
         label = "bottomNavAlpha"
     )
-    val density = LocalDensity.current
     val hideTranslatePx = with(density) { 44.dp.sdp.toPx() }
     val scrimAlpha = maxOf(miniBarAlpha, bottomNavAlpha)
 
@@ -1277,7 +1267,7 @@ private fun BoxScope.EchoBottomChromeContainer(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(if (hasPlayableTrack && isPagerScreen) 168.dp.sdp else 98.dp.sdp)
+                .height(if (showMiniBar && showBottomNav) 168.dp.sdp else 98.dp.sdp)
                 .graphicsLayer { alpha = scrimAlpha }
                 .background(scrimBrush)
         )
@@ -1292,7 +1282,7 @@ private fun BoxScope.EchoBottomChromeContainer(
                         .union(WindowInsets.displayCutout)
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                 )
-                .padding(bottom = if (showBottomNav || bottomNavAlpha > 0.01f) 10.dp.sdp else 0.dp),
+                .padding(bottom = if (showBottomNav || bottomNavAlpha > 0.01f || showMiniBar) 10.dp.sdp else 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (hasPlayableTrack && miniBarAlpha > 0.005f) {
@@ -1321,6 +1311,20 @@ private fun BoxScope.EchoBottomChromeContainer(
             }
 
             if (bottomNavAlpha > 0.005f) {
+                val dockGlassMode = com.echo.musicplayer.ui.theme.LocalAppGlassSurface.current.appStyleMode
+                val isAmbientDockActive = (dockGlassMode == AppStyleMode.AMBIENT_THEME || dockGlassMode == AppStyleMode.FROST_GLASS_THEME) &&
+                    currentTrack.id != "none"
+                val dockAmbientColors = if (isAmbientDockActive) {
+                    com.echo.musicplayer.ui.components.rememberAnimatedMediaAmbientColors(
+                        artworkUri = currentTrack.artworkUri,
+                        fallbackPrimary = currentTrack.primaryColor,
+                        fallbackSecondary = currentTrack.secondaryColor,
+                        isVideoActive = false,
+                        enableLiveVideoSampling = false
+                    )
+                } else {
+                    null
+                }
                 Box(
                     modifier = Modifier.graphicsLayer {
                         alpha = bottomNavAlpha
@@ -1329,7 +1333,11 @@ private fun BoxScope.EchoBottomChromeContainer(
                 ) {
                     GrapheneBottomNavBarWithSearch(
                         currentScreen = activeHeaderScreen,
+                        pagerProgress = if (isPagerScreen) {
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        } else null,
                         searchIconPosition = searchIconPosition,
+                        ambientEdgeColor = dockAmbientColors?.dominant,
                         onNavigate = onNavigate,
                         onSearchClick = onSearchClick
                     )
