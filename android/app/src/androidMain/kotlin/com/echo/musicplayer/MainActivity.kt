@@ -355,6 +355,14 @@ class MainActivity : ComponentActivity() {
 
                 // Start dynamic 5-song rolling recommendation observer & initial epoch seed
                 com.echo.musicplayer.di.GrapheneContainer.homeRecommendationService.startObserving()
+
+                // Cached/cooldown-guarded GitHub release check (never blocks startup or spams API)
+                launch {
+                    kotlinx.coroutines.delay(2_000L)
+                    runCatching {
+                        com.echo.musicplayer.di.GrapheneContainer.appUpdateManager.checkForUpdatesOnLaunch()
+                    }
+                }
             }
         }
     }

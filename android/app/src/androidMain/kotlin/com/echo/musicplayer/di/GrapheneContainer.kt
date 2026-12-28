@@ -238,7 +238,8 @@ object GrapheneContainer {
         AndroidAppUpdateManager(
             context = requireContext(),
             httpClient = metadataOkHttpClient,
-            dispatchers = dispatchers
+            dispatchers = dispatchers,
+            releaseChecker = publicRepoUpdateChecker
         )
     }
 

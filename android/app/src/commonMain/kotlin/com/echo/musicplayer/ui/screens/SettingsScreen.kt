@@ -258,6 +258,7 @@ fun SettingsScreen(
     val clipboardManager = LocalClipboardManager.current
 
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var releaseNotesDialogAvailability by remember { mutableStateOf<com.echo.musicplayer.music.domain.UpdateAvailability?>(null) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showAddFolderDialog by remember { mutableStateOf(false) }
     var showImportPlaylistDialog by remember { mutableStateOf(false) }
@@ -1469,7 +1470,7 @@ fun SettingsScreen(
             }
 
             // ==========================================
-            // 7B. APP UPDATES (CHECK & APK INSTALLER)
+            // 7B. APP UPDATES (GITHUB RELEASES & APK INSTALLER)
             // ==========================================
             item(key = "sec_app_updates", contentType = "settings_card") {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1479,15 +1480,16 @@ fun SettingsScreen(
                 ) {
                     val installedVerName = appUpdateBridge?.installedVersionName ?: "1.0.0"
                     val installedVerCode = appUpdateBridge?.installedVersionCode ?: 1
+                    val variantLabel = appUpdateBridge?.variantLabel ?: "zeroPublic"
                     Text(
-                        text = "Installed: v$installedVerName ($installedVerCode)",
+                        text = "Installed: v$installedVerName ($installedVerCode) • $variantLabel",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = EchoTextPrimary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Optional manifest URL (`update.json`) for checking and installing signed Graphene-0 APKs.",
+                        text = "Checks GitHub Releases (tejvinay2008-droid/Graphene-zero) for $variantLabel APKs, or enter a custom manifest URL below.",
                         fontSize = 11.5.sp,
                         color = EchoTextSecondary
                     )
@@ -1498,10 +1500,10 @@ fun SettingsScreen(
                         value = manifestUrlInput,
                         onValueChange = { manifestUrlInput = it },
                         singleLine = true,
-                        label = { Text("Update Manifest URL", fontSize = 11.5.sp, color = EchoTextSecondary) },
+                        label = { Text("Custom Update Manifest URL (Optional)", fontSize = 11.5.sp, color = EchoTextSecondary) },
                         placeholder = {
                             Text(
-                                "https://.../update.json",
+                                "Leave blank for GitHub Releases",
                                 fontSize = 11.sp,
                                 color = EchoTextMuted
                             )
@@ -1533,7 +1535,7 @@ fun SettingsScreen(
                                 .clickable(enabled = !isBusy && appUpdateBridge != null) {
                                     val cleanUrl = manifestUrlInput.trim()
                                     prefs.setUpdateManifestUrl(cleanUrl)
-                                    appUpdateBridge?.checkForUpdates(cleanUrl)
+                                    appUpdateBridge?.checkForUpdates(cleanUrl.ifBlank { null })
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
@@ -1569,8 +1571,11 @@ fun SettingsScreen(
                         AppUpdateUiState.Checking -> Unit
                         is AppUpdateUiState.UpToDate -> {
                             Spacer(modifier = Modifier.height(10.dp))
+                            val latestNote = if (st.latestVersionTag.isNotBlank()) {
+                                " • Latest release: ${st.latestVersionTag}"
+                            } else ""
                             Text(
-                                text = "You are up to date (v${st.installedVersionName} • build ${st.installedVersionCode}).",
+                                text = "You are up to date (v${st.installedVersionName} • build ${st.installedVersionCode}$latestNote).",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFF4ADE80)
@@ -1578,45 +1583,75 @@ fun SettingsScreen(
                         }
                         is AppUpdateUiState.UpdateAvailable -> {
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = buildString {
-                                    append("Update available: v${st.manifest.versionName} (${st.manifest.versionCode})")
-                                    if (st.manifest.mandatory) append(" • Mandatory")
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7DD3FC)
-                            )
-                            if (st.manifest.changelog.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = st.manifest.changelog,
-                                    fontSize = 11.5.sp,
-                                    color = EchoTextSecondary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Box(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(EchoTextPrimary)
-                                    .clickable { appUpdateBridge?.downloadAndInstallUpdate(st.manifest) }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(EchoSurface.copy(alpha = 0.72f))
+                                    .border(1.dp, Color(0xFF7DD3FC).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
                             ) {
                                 Text(
-                                    text = "Download & Install Update",
-                                    fontSize = 12.sp,
+                                    text = "Update available: ${st.availability.versionTag}",
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = EchoSurface
+                                    color = Color(0xFF7DD3FC)
                                 )
+                                if (st.availability.notes.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = st.availability.notes,
+                                        fontSize = 11.5.sp,
+                                        color = EchoTextSecondary,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(EchoTextPrimary)
+                                            .clickable { appUpdateBridge?.downloadUpdate(st.availability) }
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Download Update",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EchoSurface
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(EchoSurfaceVariant)
+                                            .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                            .clickable { releaseNotesDialogAvailability = st.availability }
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Release Notes",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EchoTextPrimary
+                                        )
+                                    }
+                                }
                             }
                         }
                         is AppUpdateUiState.Downloading -> {
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "Downloading v${st.manifest.versionName}... ${st.progressPercent}%",
+                                text = "Downloading ${st.availability.versionTag}... ${st.progressPercent}%",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = EchoTextPrimary
@@ -1635,31 +1670,54 @@ fun SettingsScreen(
                         is AppUpdateUiState.ReadyToInstall -> {
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = if (st.sha256Verified) {
-                                    "v${st.manifest.versionName} verified (SHA-256) and ready to install."
-                                } else {
-                                    "v${st.manifest.versionName} downloaded and ready to install."
-                                },
+                                text = "${st.availability.versionTag} downloaded and ready to install.",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFF4ADE80)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(EchoTextPrimary)
-                                    .clickable { appUpdateBridge?.launchApkInstaller(st.filePath) }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "Install APK",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = EchoSurface
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(EchoTextPrimary)
+                                        .clickable {
+                                            appUpdateBridge?.launchApkInstaller(
+                                                st.filePath,
+                                                st.availability.releasePageUrl
+                                            )
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Install APK",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EchoSurface
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(EchoSurfaceVariant)
+                                        .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                        .clickable { releaseNotesDialogAvailability = st.availability }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Release Notes",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EchoTextPrimary
+                                    )
+                                }
                             }
                         }
                         is AppUpdateUiState.Error -> {
@@ -1670,6 +1728,24 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFFF87171)
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(EchoSurfaceVariant)
+                                    .border(1.dp, EchoBorder.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                    .clickable { appUpdateBridge?.openReleasePage(st.releasePageUrl) }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Open GitHub Releases",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EchoTextPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -1843,6 +1919,23 @@ fun SettingsScreen(
             item(key = "sec_bottom_spacer", contentType = "settings_spacer") {
                 Spacer(modifier = Modifier.height(16.dp))
             }
+        }
+
+        val dialogAvail = releaseNotesDialogAvailability
+        if (dialogAvail != null) {
+            val readyPath = (updateUiState as? AppUpdateUiState.ReadyToInstall)
+                ?.takeIf { it.availability.versionTag == dialogAvail.versionTag }
+                ?.filePath
+            val isDl = updateUiState is AppUpdateUiState.Downloading
+            com.echo.musicplayer.ui.components.GrapheneReleaseNotesDialog(
+                availability = dialogAvail,
+                isDownloading = isDl,
+                readyApkPath = readyPath,
+                onDownloadUpdate = { appUpdateBridge?.downloadUpdate(dialogAvail) },
+                onInstallApk = { path -> appUpdateBridge?.launchApkInstaller(path, dialogAvail.releasePageUrl) },
+                onOpenGitHubRelease = { appUpdateBridge?.openReleasePage(dialogAvail.releasePageUrl) },
+                onDismiss = { releaseNotesDialogAvailability = null }
+            )
         }
     }
 }

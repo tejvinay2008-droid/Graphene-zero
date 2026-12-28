@@ -1,17 +1,20 @@
 package com.echo.musicplayer.music.update
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.echo.musicplayer.BuildConfig
 import com.echo.musicplayer.core.DispatcherProvider
 import com.echo.musicplayer.music.domain.AppUpdateBridge
-import com.echo.musicplayer.music.domain.AppUpdateManifest
 import com.echo.musicplayer.music.domain.AppUpdateUiState
+import com.echo.musicplayer.music.domain.UpdateAvailability
+import com.echo.musicplayer.music.health.PublicRepoUpdateChecker
 import com.echo.musicplayer.network.NetworkConfig
 import com.echo.musicplayer.platform.PlatformStorage
 import com.echo.musicplayer.settings.EchoPreferencesManager
@@ -19,47 +22,52 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
 
 /**
- * Lightweight self-contained app update checker, APK downloader, SHA-256 verifier,
- * and Android package installer launcher via scoped [FileProvider].
+ * GitHub release update checker, Android [DownloadManager] APK downloader, and scoped
+ * [FileProvider] package installer launcher for Graphene-0 (`zeroDev` / `zeroPublic`).
  */
 class AndroidAppUpdateManager(
     context: Context,
     private val httpClient: OkHttpClient,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val releaseChecker: PublicRepoUpdateChecker
 ) : AppUpdateBridge {
 
     companion object {
-        private const val UPDATES_SUBDIR = "updates"
-        private val HEX_REGEX = Regex("^[a-fA-F0-9]{64}$")
+        private const val UPDATE_APK_PREFIX = "graphene-zero-update-"
     }
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private var activeJob: Job? = null
+    private var activeDownloadId: Long = -1L
 
     private val _updateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
     override val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
 
+    private val _dismissedVersionTag = MutableStateFlow<String?>(null)
+    override val dismissedVersionTag: StateFlow<String?> = _dismissedVersionTag.asStateFlow()
+
     override val installedVersionCode: Int by lazy { readInstalledVersion().first }
     override val installedVersionName: String by lazy { readInstalledVersion().second }
+    override val variantLabel: String
+        get() = if (BuildConfig.ENABLE_PROVIDER_DIAGNOSTICS) "zeroDev" else "zeroPublic"
 
     private fun readInstalledVersion(): Pair<Int, String> {
         return runCatching {
@@ -83,109 +91,262 @@ class AndroidAppUpdateManager(
         }
     }
 
+    override fun checkForUpdatesOnLaunch() {
+        val current = _updateState.value
+        if (current is AppUpdateUiState.Downloading || current is AppUpdateUiState.ReadyToInstall) {
+            return
+        }
+        runUpdateCheck(forceRefresh = false, isSilentLaunch = true, overrideManifestUrl = null)
+    }
+
     override fun checkForUpdates(overrideManifestUrl: String?) {
-        val candidateUrl = (overrideManifestUrl ?: EchoPreferencesManager.instance.updateManifestUrl.value)
+        runUpdateCheck(forceRefresh = true, isSilentLaunch = false, overrideManifestUrl = overrideManifestUrl)
+    }
+
+    private fun runUpdateCheck(
+        forceRefresh: Boolean,
+        isSilentLaunch: Boolean,
+        overrideManifestUrl: String?
+    ) {
+        val customUrl = (overrideManifestUrl ?: EchoPreferencesManager.instance.updateManifestUrl.value)
             .trim()
             .ifBlank { NetworkConfig.UPDATE_MANIFEST_URL.trim() }
 
-        if (candidateUrl.isBlank()) {
-            _updateState.value = AppUpdateUiState.Error(
-                "Configure an update manifest URL (https://.../update.json) before checking for updates."
-            )
-            return
-        }
-        if (!candidateUrl.startsWith("https://", ignoreCase = true) &&
-            !candidateUrl.startsWith("http://", ignoreCase = true)
-        ) {
-            _updateState.value = AppUpdateUiState.Error(
-                "Update manifest URL must start with https:// or http://"
-            )
-            return
+        activeJob?.cancel()
+        if (!isSilentLaunch) {
+            _updateState.value = AppUpdateUiState.Checking
         }
 
-        activeJob?.cancel()
-        _updateState.value = AppUpdateUiState.Checking
         activeJob = scope.launch {
             try {
-                val manifest = fetchAndParseManifest(candidateUrl)
-                if (manifest.versionCode > installedVersionCode) {
-                    _updateState.value = AppUpdateUiState.UpdateAvailable(
-                        manifest = manifest,
-                        installedVersionCode = installedVersionCode,
-                        installedVersionName = installedVersionName
+                if (customUrl.startsWith("https://", true) || customUrl.startsWith("http://", true)) {
+                    val customAvailability = fetchCustomManifestAsAvailability(customUrl)
+                    if (customAvailability != null) {
+                        _updateState.value = AppUpdateUiState.UpdateAvailable(
+                            availability = customAvailability,
+                            installedVersionCode = installedVersionCode,
+                            installedVersionName = installedVersionName
+                        )
+                    } else if (!isSilentLaunch) {
+                        _updateState.value = AppUpdateUiState.UpToDate(
+                            installedVersionCode = installedVersionCode,
+                            installedVersionName = installedVersionName
+                        )
+                    }
+                    return@launch
+                }
+
+                when (
+                    val result = releaseChecker.checkLatestGrapheneRelease(
+                        forceRefresh = forceRefresh,
+                        isDevVariant = BuildConfig.ENABLE_PROVIDER_DIAGNOSTICS
                     )
-                } else {
-                    _updateState.value = AppUpdateUiState.UpToDate(
-                        installedVersionCode = installedVersionCode,
-                        installedVersionName = installedVersionName
-                    )
+                ) {
+                    is PublicRepoUpdateChecker.GitHubReleaseCheckResult.Success -> {
+                        val availability = result.availability
+                        if (isNewerRelease(availability.versionTag, installedVersionName, installedVersionCode)) {
+                            _updateState.value = AppUpdateUiState.UpdateAvailable(
+                                availability = availability,
+                                installedVersionCode = installedVersionCode,
+                                installedVersionName = installedVersionName
+                            )
+                        } else if (!isSilentLaunch) {
+                            _updateState.value = AppUpdateUiState.UpToDate(
+                                installedVersionCode = installedVersionCode,
+                                installedVersionName = installedVersionName,
+                                latestVersionTag = availability.versionTag
+                            )
+                        }
+                    }
+
+                    is PublicRepoUpdateChecker.GitHubReleaseCheckResult.NoPublishedRelease -> {
+                        if (!isSilentLaunch) {
+                            _updateState.value = AppUpdateUiState.UpToDate(
+                                installedVersionCode = installedVersionCode,
+                                installedVersionName = installedVersionName
+                            )
+                        }
+                    }
+
+                    is PublicRepoUpdateChecker.GitHubReleaseCheckResult.Error -> {
+                        if (!isSilentLaunch) {
+                            _updateState.value = AppUpdateUiState.Error(
+                                message = result.message,
+                                releasePageUrl = result.releasePageUrl
+                            )
+                        }
+                    }
                 }
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                _updateState.value = AppUpdateUiState.Error(
-                    t.message?.takeIf { it.isNotBlank() } ?: "Unable to check for updates"
-                )
+                if (!isSilentLaunch) {
+                    _updateState.value = AppUpdateUiState.Error(
+                        message = t.message?.takeIf { it.isNotBlank() } ?: "Unable to check for updates",
+                        releasePageUrl = PublicRepoUpdateChecker.GRAPHENE_RELEASES_URL
+                    )
+                }
             }
         }
     }
 
-    override fun downloadAndInstallUpdate(manifest: AppUpdateManifest) {
-        if (!manifest.apkUrl.startsWith("https://", ignoreCase = true) &&
-            !manifest.apkUrl.startsWith("http://", ignoreCase = true)
+    override fun downloadUpdate(availability: UpdateAvailability) {
+        val apkUrl = availability.apkDownloadUrl.trim()
+        val releaseUrl = availability.releasePageUrl.ifBlank { PublicRepoUpdateChecker.GRAPHENE_RELEASES_URL }
+        if (!apkUrl.startsWith("https://", ignoreCase = true) &&
+            !apkUrl.startsWith("http://", ignoreCase = true)
         ) {
-            _updateState.value = AppUpdateUiState.Error("Invalid APK download URL in manifest")
+            PlatformStorage.showToast("No direct $variantLabel APK attached; opening GitHub release page.")
+            openReleasePage(releaseUrl)
+            return
+        }
+
+        val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        if (dm == null) {
+            _updateState.value = AppUpdateUiState.Error(
+                message = "Android DownloadManager is unavailable on this device. Open GitHub release page instead.",
+                releasePageUrl = releaseUrl
+            )
             return
         }
 
         activeJob?.cancel()
-        _updateState.value = AppUpdateUiState.Downloading(manifest, progressPercent = 0)
+        if (activeDownloadId > 0L) {
+            runCatching { dm.remove(activeDownloadId) }
+            activeDownloadId = -1L
+        }
+
+        _updateState.value = AppUpdateUiState.Downloading(availability, progressPercent = 0)
         activeJob = scope.launch {
             try {
-                val updatesDir = File(appContext.cacheDir, UPDATES_SUBDIR).apply { mkdirs() }
-                // Clean old cached APKs to avoid unbounded cache growth
-                updatesDir.listFiles()?.forEach { old ->
-                    if (old.isFile && old.name.endsWith(".apk", ignoreCase = true)) {
+                val downloadsDir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                    ?: throw IllegalStateException("External downloads directory unavailable")
+                downloadsDir.mkdirs()
+
+                // Remove older update APKs to avoid stale files
+                downloadsDir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.name.startsWith(UPDATE_APK_PREFIX) && old.name.endsWith(".apk")) {
                         runCatching { old.delete() }
                     }
                 }
-                val apkFile = File(updatesDir, "graphene-zero-v${manifest.versionCode}.apk")
-                val computedSha256 = downloadApkWithSha256(manifest, apkFile)
 
-                val expectedSha = manifest.sha256.trim().lowercase()
-                val shaVerified = if (expectedSha.isNotEmpty()) {
-                    if (!HEX_REGEX.matches(expectedSha) || computedSha256 != expectedSha) {
-                        runCatching { apkFile.delete() }
-                        _updateState.value = AppUpdateUiState.Error(
-                            "Downloaded APK failed SHA-256 checksum verification."
-                        )
-                        return@launch
+                val safeTag = availability.versionTag.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val targetFileName = "$UPDATE_APK_PREFIX$variantLabel-$safeTag.apk"
+                val expectedFile = File(downloadsDir, targetFileName)
+
+                val request = DownloadManager.Request(Uri.parse(apkUrl))
+                    .setTitle("Graphene-0 ${availability.versionTag}")
+                    .setDescription("Downloading $variantLabel APK update")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setAllowedOverMetered(true)
+                    .setAllowedOverRoaming(true)
+                    .addRequestHeader("User-Agent", NetworkConfig.USER_AGENT)
+                    .setDestinationInExternalFilesDir(
+                        appContext,
+                        Environment.DIRECTORY_DOWNLOADS,
+                        targetFileName
+                    )
+
+                val downloadId = dm.enqueue(request)
+                activeDownloadId = downloadId
+
+                var completedFilePath: String? = null
+                while (isActive) {
+                    val query = DownloadManager.Query().setFilterById(downloadId)
+                    var status = -1
+                    var downloadedBytes = 0L
+                    var totalBytes = -1L
+                    var reason = 0
+                    var localUriStr = ""
+
+                    dm.query(query)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                            val bytesIdx = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                            val totalIdx = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                            val reasonIdx = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
+                            val localUriIdx = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+
+                            if (statusIdx >= 0) status = cursor.getInt(statusIdx)
+                            if (bytesIdx >= 0) downloadedBytes = cursor.getLong(bytesIdx)
+                            if (totalIdx >= 0) totalBytes = cursor.getLong(totalIdx)
+                            if (reasonIdx >= 0) reason = cursor.getInt(reasonIdx)
+                            if (localUriIdx >= 0) localUriStr = cursor.getString(localUriIdx).orEmpty()
+                        }
                     }
-                    true
-                } else {
-                    false
+
+                    when (status) {
+                        DownloadManager.STATUS_SUCCESSFUL -> {
+                            val resolvedFile = when {
+                                expectedFile.exists() && expectedFile.length() > 0L -> expectedFile
+                                localUriStr.startsWith("file://") -> {
+                                    Uri.parse(localUriStr).path?.let { File(it) }
+                                        ?.takeIf { it.exists() && it.length() > 0L }
+                                }
+                                else -> null
+                            }
+                            if (resolvedFile == null) {
+                                throw IllegalStateException("Downloaded APK file could not be accessed.")
+                            }
+                            completedFilePath = resolvedFile.absolutePath
+                            break
+                        }
+
+                        DownloadManager.STATUS_FAILED -> {
+                            throw IllegalStateException(
+                                "APK download failed (DownloadManager error $reason)."
+                            )
+                        }
+
+                        DownloadManager.STATUS_RUNNING,
+                        DownloadManager.STATUS_PENDING,
+                        DownloadManager.STATUS_PAUSED -> {
+                            val pct = if (totalBytes > 0L) {
+                                ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                            } else {
+                                0
+                            }
+                            _updateState.value = AppUpdateUiState.Downloading(availability, pct)
+                        }
+
+                        else -> {
+                            // Download removed externally
+                            throw IllegalStateException("APK download was cancelled.")
+                        }
+                    }
+
+                    delay(350L)
                 }
 
+                val apkPath = completedFilePath ?: return@launch
+                activeDownloadId = -1L
                 _updateState.value = AppUpdateUiState.ReadyToInstall(
-                    manifest = manifest,
-                    filePath = apkFile.absolutePath,
-                    sha256Verified = shaVerified
+                    availability = availability,
+                    filePath = apkPath
                 )
-                launchApkInstaller(apkFile.absolutePath)
+                launchApkInstaller(apkPath, releaseUrl)
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
+                activeDownloadId = -1L
                 _updateState.value = AppUpdateUiState.Error(
-                    t.message?.takeIf { it.isNotBlank() } ?: "APK download failed"
+                    message = t.message?.takeIf { it.isNotBlank() }
+                        ?: "APK download failed. Open GitHub releases to download manually.",
+                    releasePageUrl = releaseUrl
                 )
             }
         }
     }
 
-    override fun launchApkInstaller(filePath: String) {
+    override fun launchApkInstaller(filePath: String, fallbackReleasePageUrl: String) {
+        val releaseUrl = fallbackReleasePageUrl.ifBlank { PublicRepoUpdateChecker.GRAPHENE_RELEASES_URL }
         val apkFile = File(filePath)
         if (!apkFile.exists() || !apkFile.isFile) {
-            _updateState.value = AppUpdateUiState.Error("Downloaded APK file not found; download again.")
+            _updateState.value = AppUpdateUiState.Error(
+                message = "Downloaded APK file not found; download again or open GitHub releases.",
+                releasePageUrl = releaseUrl
+            )
             return
         }
 
@@ -203,7 +364,8 @@ class AndroidAppUpdateManager(
                 PlatformStorage.showToast("Allow app installs for Graphene-0, then tap Install APK.")
             }.onFailure { err ->
                 _updateState.value = AppUpdateUiState.Error(
-                    err.message ?: "Unable to open install permission settings."
+                    message = err.message ?: "Unable to open install permission settings. Open GitHub releases instead.",
+                    releasePageUrl = releaseUrl
                 )
             }
             return
@@ -230,18 +392,44 @@ class AndroidAppUpdateManager(
                 appContext.startActivity(fallbackIntent)
             }.onFailure { fallbackErr ->
                 _updateState.value = AppUpdateUiState.Error(
-                    fallbackErr.message ?: primaryErr.message ?: "Unable to launch package installer"
+                    message = fallbackErr.message
+                        ?: primaryErr.message
+                        ?: "Unable to launch package installer. Open GitHub releases instead.",
+                    releasePageUrl = releaseUrl
                 )
             }
         }
     }
 
+    override fun openReleasePage(url: String) {
+        val target = url.trim()
+            .takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
+            ?: PublicRepoUpdateChecker.GRAPHENE_RELEASES_URL
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+        }.onFailure {
+            PlatformStorage.showToast("Unable to open browser for release page.")
+        }
+    }
+
+    override fun dismissPromptForVersion(versionTag: String) {
+        _dismissedVersionTag.value = versionTag
+    }
+
     override fun resetState() {
         activeJob?.cancel()
+        if (activeDownloadId > 0L) {
+            val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            runCatching { dm?.remove(activeDownloadId) }
+            activeDownloadId = -1L
+        }
         _updateState.value = AppUpdateUiState.Idle
     }
 
-    private fun fetchAndParseManifest(url: String): AppUpdateManifest {
+    private fun fetchCustomManifestAsAvailability(url: String): UpdateAvailability? {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", NetworkConfig.USER_AGENT)
@@ -264,60 +452,60 @@ class AndroidAppUpdateManager(
             val versionName = (root["versionName"] as? JsonPrimitive)?.contentOrNull?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: versionCode.toString()
-            val mandatory = (root["mandatory"] as? JsonPrimitive)?.booleanOrNull ?: false
             val apkUrl = (root["apkUrl"] as? JsonPrimitive)?.contentOrNull?.trim()
                 ?.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
                 ?: throw IllegalStateException("Manifest missing valid apkUrl")
-            val sha256 = (root["sha256"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             val changelog = (root["changelog"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
 
-            return AppUpdateManifest(
-                versionCode = versionCode,
-                versionName = versionName,
-                mandatory = mandatory,
-                apkUrl = apkUrl,
-                sha256 = sha256,
-                changelog = changelog
+            if (versionCode <= installedVersionCode) return null
+            return UpdateAvailability(
+                versionTag = if (versionName.startsWith("v", true)) versionName else "v$versionName",
+                notes = changelog.ifBlank { "Update v$versionName (build $versionCode) available." },
+                apkDownloadUrl = apkUrl,
+                releasePageUrl = PublicRepoUpdateChecker.GRAPHENE_RELEASES_URL
             )
         }
     }
 
-    private fun downloadApkWithSha256(manifest: AppUpdateManifest, targetFile: File): String {
-        val req = Request.Builder()
-            .url(manifest.apkUrl)
-            .header("User-Agent", NetworkConfig.USER_AGENT)
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("APK download failed (HTTP ${resp.code})")
+    internal fun isNewerRelease(
+        remoteTag: String,
+        currentVersionName: String,
+        currentVersionCode: Int
+    ): Boolean {
+        val remoteParts = parseSemverParts(remoteTag)
+        val localParts = parseSemverParts(currentVersionName)
+        if (remoteParts.isNotEmpty() && localParts.isNotEmpty()) {
+            val maxLen = maxOf(remoteParts.size, localParts.size)
+            for (i in 0 until maxLen) {
+                val r = remoteParts.getOrElse(i) { 0 }
+                val l = localParts.getOrElse(i) { 0 }
+                if (r > l) return true
+                if (r < l) return false
             }
-            val body = resp.body ?: throw IllegalStateException("APK response body was empty")
-            val totalBytes = body.contentLength()
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
-            var lastReportedPct = -1
-
-            body.byteStream().use { input ->
-                FileOutputStream(targetFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-                        downloaded += read
-                        if (totalBytes > 0L) {
-                            val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                            if (pct != lastReportedPct && (pct - lastReportedPct >= 2 || pct == 100)) {
-                                lastReportedPct = pct
-                                _updateState.value = AppUpdateUiState.Downloading(manifest, pct)
-                            }
-                        }
-                    }
-                    output.flush()
-                }
-            }
-            return digest.digest().joinToString("") { "%02x".format(it) }
+            val remoteBuild = parseOptionalBuildCode(remoteTag)
+            if (remoteBuild != null && remoteBuild > currentVersionCode) return true
+            return false
         }
+        val cleanRemote = remoteTag.trim().removePrefix("v").removePrefix("V")
+        val cleanLocal = currentVersionName.trim().removePrefix("v").removePrefix("V")
+        return cleanRemote.isNotBlank() &&
+            !cleanRemote.equals("latest", ignoreCase = true) &&
+            !cleanRemote.equals(cleanLocal, ignoreCase = true)
+    }
+
+    private fun parseSemverParts(raw: String): List<Int> {
+        val core = raw.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore('+')
+            .substringBefore('-')
+            .trim()
+        val match = Regex("""\d+(?:\.\d+)*""").find(core) ?: return emptyList()
+        return match.value.split('.').mapNotNull { it.toIntOrNull() }
+    }
+
+    private fun parseOptionalBuildCode(raw: String): Int? {
+        val plusPart = raw.substringAfter('+', "").trim()
+        return plusPart.takeWhile { it.isDigit() }.toIntOrNull()
     }
 }

@@ -100,7 +100,9 @@ import com.echo.musicplayer.ui.components.EchoExpandingHeader
 import com.echo.musicplayer.ui.components.EchoReusableHomeSearchOverlay
 import com.echo.musicplayer.ui.components.FrostBlurStageBackdrop
 import com.echo.musicplayer.ui.components.GrapheneBottomNavBarWithSearch
+import com.echo.musicplayer.ui.components.GrapheneReleaseNotesDialog
 import com.echo.musicplayer.ui.components.GrapheneSplashOverlay
+import com.echo.musicplayer.ui.components.GrapheneStartupUpdateBanner
 import com.echo.musicplayer.ui.components.GridMeshBackground
 import com.echo.musicplayer.ui.components.LocalEchoAdaptiveMetrics
 import com.echo.musicplayer.ui.components.LocalEchoDockBackdrop
@@ -1159,6 +1161,68 @@ fun EchoApp(
                     modifier = Modifier.fillMaxSize(),
                     onStartExit = { isIntroExitingDirect = true },
                     onFinished = { introDismissed = true }
+                )
+            }
+
+            // Conditional in-app GitHub release update banner (rendered only when a newer release exists)
+            val appServicesReady by GrapheneServices.servicesReady.collectAsState()
+            val appUpdateBridge = remember(appServicesReady) { GrapheneServices.appUpdateBridge }
+            val appUpdateState by (appUpdateBridge?.updateState
+                ?: remember { kotlinx.coroutines.flow.MutableStateFlow<com.echo.musicplayer.music.domain.AppUpdateUiState>(com.echo.musicplayer.music.domain.AppUpdateUiState.Idle) })
+                .collectAsState()
+            val dismissedUpdateTag by (appUpdateBridge?.dismissedVersionTag
+                ?: remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) })
+                .collectAsState()
+            var startupReleaseNotesAvail by remember {
+                mutableStateOf<com.echo.musicplayer.music.domain.UpdateAvailability?>(null)
+            }
+            val bannerVersionTag = when (val st = appUpdateState) {
+                is com.echo.musicplayer.music.domain.AppUpdateUiState.UpdateAvailable -> st.availability.versionTag
+                is com.echo.musicplayer.music.domain.AppUpdateUiState.Downloading -> st.availability.versionTag
+                is com.echo.musicplayer.music.domain.AppUpdateUiState.ReadyToInstall -> st.availability.versionTag
+                else -> null
+            }
+            val showStartupUpdateBanner = !isLaunchLoading &&
+                !shouldShowTasteOnboarding &&
+                !isNowPlayingFullscreen &&
+                currentScreen != EchoScreen.Settings &&
+                bannerVersionTag != null &&
+                bannerVersionTag != dismissedUpdateTag
+
+            AnimatedVisibility(
+                visible = showStartupUpdateBanner,
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                GrapheneStartupUpdateBanner(
+                    state = appUpdateState,
+                    onDownloadUpdate = { avail -> appUpdateBridge?.downloadUpdate(avail) },
+                    onInstallApk = { path, releaseUrl ->
+                        appUpdateBridge?.launchApkInstaller(path, releaseUrl)
+                    },
+                    onOpenReleaseNotes = { avail -> startupReleaseNotesAvail = avail },
+                    onDismiss = { tag -> appUpdateBridge?.dismissPromptForVersion(tag) }
+                )
+            }
+
+            val startupNotesTarget = startupReleaseNotesAvail
+            if (startupNotesTarget != null) {
+                val readyPath = (appUpdateState as? com.echo.musicplayer.music.domain.AppUpdateUiState.ReadyToInstall)
+                    ?.takeIf { it.availability.versionTag == startupNotesTarget.versionTag }
+                    ?.filePath
+                GrapheneReleaseNotesDialog(
+                    availability = startupNotesTarget,
+                    isDownloading = appUpdateState is com.echo.musicplayer.music.domain.AppUpdateUiState.Downloading,
+                    readyApkPath = readyPath,
+                    onDownloadUpdate = { appUpdateBridge?.downloadUpdate(startupNotesTarget) },
+                    onInstallApk = { path ->
+                        appUpdateBridge?.launchApkInstaller(path, startupNotesTarget.releasePageUrl)
+                    },
+                    onOpenGitHubRelease = {
+                        appUpdateBridge?.openReleasePage(startupNotesTarget.releasePageUrl)
+                    },
+                    onDismiss = { startupReleaseNotesAvail = null }
                 )
             }
 

@@ -4,5 +4,6 @@
     <cache-path name="song_covers" path="song_covers/" />
     <cache-path name="recap_share" path="recap_share/" />
     <cache-path name="app_updates" path="updates/" />
+    <external-files-path name="app_external_updates" path="Download/" />
     <external-path name="external_music" path="Music/" />
 </paths>
