@@ -37,8 +37,14 @@ fun main() {
         }
         else -> ""
     }
+    val isLoadedInit = run {
+        com.echo.musicplayer.di.WasmGrapheneContainer.init()
+        true
+    }
     kotlinx.coroutines.MainScope().launch {
-        com.echo.musicplayer.font.WasmFontLoader.loadAllFonts()
+        if (isLoadedInit) {
+            com.echo.musicplayer.font.WasmFontLoader.loadAllFonts()
+        }
         ComposeViewport(body) {
             EchoTheme {
             if (isSearch) {
@@ -101,7 +107,6 @@ fun main() {
                     query.contains("track=") -> query.substringAfter("track=").substringBefore("&").toIntOrNull() ?: 5
                     else -> 5
                 }
-                val isApproved = query.contains("approved=true")
                 val posMs = if (query.contains("pos=")) query.substringAfter("pos=").substringBefore("&").toLongOrNull() else null
                 EchoApp(
                     initialScreen = EchoScreen.NowPlaying,
@@ -109,8 +114,7 @@ fun main() {
                     initialTrackIndex = trackIdx,
                     initialQueueExpanded = false,
                     initialLyricsExpanded = true,
-                    initialPositionMs = posMs ?: 0L,
-                    initialApproveAllAI = isApproved
+                    initialPositionMs = posMs ?: 0L
                 )
             } else if (isQueue) {
                 val originating = when {

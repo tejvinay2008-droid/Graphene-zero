@@ -220,7 +220,9 @@ object RecapAnalyticsEngine {
             val rawAlbum = trk.album.trim().ifBlank { trk.title.trim() }
             val albumKey = rawAlbum.lowercase()
             if (rawAlbum.isNotBlank()) {
-                albumDisplayName.putIfAbsent(albumKey, rawAlbum)
+                if (!albumDisplayName.containsKey(albumKey)) {
+                    albumDisplayName[albumKey] = rawAlbum
+                }
                 albumPlayCounts[albumKey] = (albumPlayCounts[albumKey] ?: 0) + 1
                 val curMeta = albumMeta[albumKey]
                 if (curMeta == null || (curMeta.second.isBlank() && trk.artworkUri.isNotBlank())) {

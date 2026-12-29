@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import re
 import threading
 import time
@@ -8,6 +9,7 @@ from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlparse
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 import yt_dlp
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -33,6 +35,22 @@ HEADER_CANONICAL_NAMES = {
 }
 
 app = FastAPI(title="Graphene Zero Stream Resolver", version="1.0.0")
+
+
+def _parse_allowed_origins() -> list[str]:
+    raw = os.environ.get("ALLOWED_ORIGINS", "*").strip()
+    if not raw or raw == "*":
+        return ["*"]
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_parse_allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "OPTIONS"],
+    allow_headers=["*"],
+)
 
 _cache_lock = threading.Lock()
 _resolve_cache: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
