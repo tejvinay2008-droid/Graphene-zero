@@ -12,8 +12,13 @@ final class PlayerContainerView: UIView {
     }
 }
 
-final class IosAudioEngine: NSObject, IosMediaPlayerBridge {
+final class IosAudioEngine: NSObject, IosMediaPlayerBridge, IosAudioEffectBridge {
     static let shared = IosAudioEngine()
+
+    /// AVPlayer streams directly over HTTP/HLS without an AVAudioEngine PCM tap,
+    /// so real-time 5-band AVAudioUnitEQ DSP is not attached on iOS yet.
+    let isHardwareDspSupported: Bool = false
+    private lazy var equalizerUnit = AVAudioUnitEQ(numberOfBands: 5)
 
     private var player: AVPlayer?
     private var timeObserverToken: Any?
@@ -27,6 +32,7 @@ final class IosAudioEngine: NSObject, IosMediaPlayerBridge {
     private var currentArtist: String = ""
     private var currentArtworkUrl: String = ""
     private var currentDurationMs: Int64 = 0
+    private var currentPlaybackRate: Float = 1.0
 
     private override init() {
         super.init()
@@ -120,6 +126,9 @@ final class IosAudioEngine: NSObject, IosMediaPlayerBridge {
 
             self.attachObservers(for: avPlayer, item: item, isVideo: isVideo)
             avPlayer.play()
+            if abs(self.currentPlaybackRate - 1.0) > 0.01 {
+                avPlayer.rate = self.currentPlaybackRate
+            }
             self.updateNowPlayingMetadata(
                 title: title,
                 artist: artist,
@@ -135,6 +144,9 @@ final class IosAudioEngine: NSObject, IosMediaPlayerBridge {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.player?.play()
+            if abs(self.currentPlaybackRate - 1.0) > 0.01 {
+                self.player?.rate = self.currentPlaybackRate
+            }
             let elapsed = self.currentPositionMs()
             self.updateNowPlayingMetadata(
                 title: self.currentTitle,
@@ -181,6 +193,10 @@ final class IosAudioEngine: NSObject, IosMediaPlayerBridge {
             self.player?.pause()
             self.player?.replaceCurrentItem(with: nil)
             self.cleanupObservers()
+            self.currentTitle = ""
+            self.currentArtist = ""
+            self.currentArtworkUrl = ""
+            self.currentDurationMs = 0
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             IosMediaPlayerRegistry.shared.onVideoDimensionsChanged(width: 0, height: 0, active: false)
         }
@@ -204,11 +220,40 @@ final class IosAudioEngine: NSObject, IosMediaPlayerBridge {
 
     func setPlaybackRate(rate: Float) {
         DispatchQueue.main.async { [weak self] in
-            guard let self = self, let player = self.player else { return }
-            if player.rate > 0 {
-                player.rate = max(0.25, rate)
+            guard let self = self else { return }
+            let clamped = max(0.25, min(3.0, rate))
+            self.currentPlaybackRate = clamped
+            if let player = self.player, player.rate > 0 {
+                player.rate = clamped
             }
         }
+    }
+
+    func applyAudioEffects(
+        band0Db: Float,
+        band1Db: Float,
+        band2Db: Float,
+        band3Db: Float,
+        band4Db: Float,
+        bassBoostPercent: Int32,
+        loudnessGainMb: Int32,
+        spatialEnabled: Bool,
+        eightDEnabled: Bool
+    ) {
+        let frequencies: [Float] = [60, 230, 910, 3600, 14000]
+        let gains: [Float] = [band0Db, band1Db, band2Db, band3Db, band4Db]
+        for index in 0..<min(equalizerUnit.bands.count, gains.count) {
+            let band = equalizerUnit.bands[index]
+            band.filterType = .parametric
+            band.frequency = frequencies[index]
+            band.bandwidth = 1.0
+            band.gain = max(-12.0, min(12.0, gains[index]))
+            band.bypass = false
+        }
+        equalizerUnit.globalGain = max(0.0, min(15.0, Float(loudnessGainMb) / 100.0))
+        _ = bassBoostPercent
+        _ = spatialEnabled
+        _ = eightDEnabled
     }
 
     func updateNowPlayingMetadata(

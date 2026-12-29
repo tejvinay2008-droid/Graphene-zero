@@ -1,0 +1,95 @@
+name: Build Unsigned iOS IPA
+
+# Unsigned CI staging build only; signed/installable .ipa export must be run on a Mac
+# with an Apple Developer Team using iosApp/GrapheneZero.xcodeproj (scheme: GrapheneZero)
+# and iosApp/ExportOptions.plist.example.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'iosApp/**'
+      - 'android/app/src/commonMain/**'
+      - 'android/app/src/iosMain/**'
+      - 'android/app/build.gradle.kts'
+      - 'android/build.gradle.kts'
+      - 'android/settings.gradle.kts'
+      - 'android/gradle.properties'
+      - 'android/gradle/**'
+      - '.github/workflows/build-ios.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'iosApp/**'
+      - 'android/app/src/commonMain/**'
+      - 'android/app/src/iosMain/**'
+      - 'android/app/build.gradle.kts'
+      - 'android/build.gradle.kts'
+      - 'android/settings.gradle.kts'
+      - 'android/gradle.properties'
+      - 'android/gradle/**'
+      - '.github/workflows/build-ios.yml'
+
+jobs:
+  build-ios-unsigned:
+    name: Build Unsigned iOS App & IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build Kotlin Multiplatform iOS framework
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:linkDebugFrameworkIosArm64 --no-daemon
+
+      - name: Build unsigned iOS app
+        working-directory: iosApp
+        run: |
+          xcodebuild \
+            -project GrapheneZero.xcodeproj \
+            -target GrapheneZero \
+            -configuration Debug \
+            -sdk iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find iosApp/build -name '*.app' -type d | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: Built .app bundle not found under iosApp/build" >&2
+            exit 1
+          fi
+          echo "Found app bundle: $APP_PATH"
+          rm -rf build-ipa Graphene-0-iOS-Unsigned.ipa
+          mkdir -p build-ipa/Payload
+          cp -R "$APP_PATH" "build-ipa/Payload/"
+          (
+            cd build-ipa
+            zip -r -y "../Graphene-0-iOS-Unsigned.ipa" Payload
+          )
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Graphene-0-iOS-Unsigned
+          path: Graphene-0-iOS-Unsigned.ipa
+          if-no-files-found: error

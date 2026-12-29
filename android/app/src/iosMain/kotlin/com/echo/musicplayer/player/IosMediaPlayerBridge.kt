@@ -1,19 +1,27 @@
 package com.echo.musicplayer.player
 
+import com.echo.musicplayer.ai.network.PlatformHttpClient
 import com.echo.musicplayer.data.MusicRepository
 import com.echo.musicplayer.domain.model.PlaybackSource
 import com.echo.musicplayer.domain.model.TrackItem
 import com.echo.musicplayer.domain.model.toTrackItem
 import com.echo.musicplayer.domain.repository.UnifiedLibraryRepository
+import com.echo.musicplayer.model.Track
 import com.echo.musicplayer.music.domain.OnlineTrack
 import com.echo.musicplayer.music.domain.ProviderSource
 import com.echo.musicplayer.music.playback.PlayableSourceType
 import com.echo.musicplayer.music.playback.PlayableTrack
 import com.echo.musicplayer.music.playback.PlaybackUiState
+import com.echo.musicplayer.music.playback.parseGrapheneStreamUri
+import com.echo.musicplayer.music.playback.parseGrapheneStreamVideoFlag
 import com.echo.musicplayer.music.playback.toPlayableTrack
+import com.echo.musicplayer.playback.EchoPlaybackController
 import com.echo.musicplayer.playback.EchoPlaybackManager
+import com.echo.musicplayer.platform.currentTimeMillis
+import com.echo.musicplayer.settings.EchoPreferencesManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,6 +29,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlin.concurrent.Volatile
 
 /**
@@ -149,7 +164,15 @@ class IosGraphenePlaybackController(
     private val repository: MusicRepository = MusicRepository.instance
 ) : GraphenePlaybackController {
 
+    companion object {
+        private val YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val json = Json { ignoreUnknownKeys = true }
+    private var resolveJob: Job? = null
+    private var playRequestSeq = 0L
+    private var suppressNativeForwarding = false
 
     private val _currentTrack = MutableStateFlow<TrackItem?>(legacy.currentTrack.value?.toTrackItem())
     override val currentTrack: StateFlow<TrackItem?> = _currentTrack.asStateFlow()
@@ -204,33 +227,132 @@ class IosGraphenePlaybackController(
         )
     }.stateIn(scope, SharingStarted.Eagerly, PlaybackUiState())
 
+    private val legacyBridge = object : EchoPlaybackController {
+        override val currentTrack: StateFlow<Track?> = legacy.currentTrack
+        override val isPlaying: StateFlow<Boolean> = legacy.isPlaying
+        override val isExplicitlyPausedOrStopped: StateFlow<Boolean> = legacy.isExplicitlyPausedOrStopped
+        override val currentPositionMs: StateFlow<Long> = legacy.currentPositionMs
+        override val durationMs: StateFlow<Long> = legacy.durationMs
+        override val queue: StateFlow<List<Track>> = legacy.queue
+        override val isShuffle: StateFlow<Boolean> = legacy.isShuffle
+        override val repeatMode: StateFlow<Int> = legacy.repeatMode
+
+        override fun playTrack(track: Track, newQueue: List<Track>) {
+            if (suppressNativeForwarding) return
+            val item = track.toTrackItem()
+            val q = if (newQueue.isNotEmpty()) newQueue.map { it.toTrackItem() } else listOf(item)
+            startNativePlayback(item, q, updateLegacy = false)
+        }
+
+        override fun play() {
+            if (suppressNativeForwarding) return
+            IosMediaPlayerRegistry.bridge?.play()
+        }
+
+        override fun pause() {
+            if (suppressNativeForwarding) return
+            IosMediaPlayerRegistry.bridge?.pause()
+        }
+
+        override fun stop() {
+            if (suppressNativeForwarding) return
+            resolveJob?.cancel()
+            IosMediaPlayerRegistry.bridge?.stop()
+        }
+
+        override fun togglePlayPause() {
+            if (!suppressNativeForwarding) this@IosGraphenePlaybackController.togglePlayPause()
+        }
+
+        override fun playNext() {
+            if (!suppressNativeForwarding) skipToNext()
+        }
+
+        override fun playPrevious() {
+            if (!suppressNativeForwarding) skipToPrevious()
+        }
+
+        override fun seekTo(positionMs: Long) {
+            if (!suppressNativeForwarding) IosMediaPlayerRegistry.bridge?.seekTo(positionMs)
+        }
+
+        override fun toggleShuffle() {
+            if (!suppressNativeForwarding) _isShuffleEnabled.value = legacy.isShuffle.value
+        }
+
+        override fun cycleRepeatMode() {
+            if (!suppressNativeForwarding) {
+                _repeatMode.value = when (legacy.repeatMode.value) {
+                    1 -> RepeatModeState.ONE
+                    2 -> RepeatModeState.ALL
+                    else -> RepeatModeState.OFF
+                }
+            }
+        }
+
+        override fun reorderQueue(newQueue: List<Track>) {
+            if (!suppressNativeForwarding) {
+                _queue.value = newQueue.map { it.toTrackItem() }
+            }
+        }
+
+        override fun setPlaybackSpeed(speed: Float) {
+            if (!suppressNativeForwarding) {
+                IosMediaPlayerRegistry.bridge?.setPlaybackRate(speed)
+            }
+        }
+    }
+
     init {
         IosMediaPlayerRegistry.controller = this
+        legacy.nativeDelegate = legacyBridge
     }
 
     override fun setQueue(tracks: List<TrackItem>) {
         _queue.value = tracks
-        legacy.reorderQueue(tracks.map { it.toLegacyTrack() })
+        withSuppressedLegacy {
+            legacy.reorderQueue(tracks.map { it.toLegacyTrack() })
+        }
     }
 
     override fun playTrack(track: TrackItem, newQueue: List<TrackItem>) {
         val targetQueue = if (newQueue.isNotEmpty()) newQueue else _queue.value.ifEmpty { listOf(track) }
+        startNativePlayback(track, targetQueue, updateLegacy = true)
+    }
+
+    private fun startNativePlayback(
+        track: TrackItem,
+        targetQueue: List<TrackItem>,
+        updateLegacy: Boolean
+    ) {
+        resolveJob?.cancel()
+        val requestId = ++playRequestSeq
+
         _currentTrack.value = track
         _queue.value = targetQueue
         _positionMs.value = 0L
         _durationMs.value = track.durationMs.coerceAtLeast(0L)
         _playbackError.value = null
 
-        val legacyTrack = track.toLegacyTrack()
-        val legacyQueue = targetQueue.map { it.toLegacyTrack() }
-        legacy.playTrack(legacyTrack, legacyQueue)
+        if (updateLegacy) {
+            withSuppressedLegacy {
+                legacy.playTrack(track.toLegacyTrack(), targetQueue.map { it.toLegacyTrack() })
+            }
+        }
 
-        val uri = track.playableUri
-        val isVideo = track.mimeType.startsWith("video/", ignoreCase = true) || uri.contains("video=1")
+        val uri = track.playableUri.trim()
+        val isVideo = track.mimeType.startsWith("video/", ignoreCase = true) ||
+            uri.contains("video=1") ||
+            parseGrapheneStreamVideoFlag(uri) == true
         IosMediaPlayerRegistry.updateExpectedVideo(isVideo)
 
         val bridge = IosMediaPlayerRegistry.bridge
-        if (bridge != null && uri.isNotBlank() && !uri.startsWith("graphene-stream://")) {
+        if (bridge == null) {
+            _isPlaying.value = legacy.isPlaying.value
+            return
+        }
+
+        if (uri.isNotBlank() && !uri.startsWith("graphene-stream://")) {
             _isBuffering.value = true
             bridge.loadAndPlay(
                 url = uri,
@@ -240,18 +362,46 @@ class IosGraphenePlaybackController(
                 durationMs = track.durationMs,
                 isVideo = isVideo
             )
-        } else if (uri.isBlank() || uri.startsWith("graphene-stream://")) {
-            _isBuffering.value = false
-            _isPlaying.value = false
-            if (track.playbackSource == PlaybackSource.AUTHORIZED_ONLINE) {
-                _playbackError.value = PlaybackErrorState(
-                    trackId = track.id,
-                    message = "Direct stream URL required on iOS",
-                    isNetworkError = true
-                )
+            return
+        }
+
+        val videoId = extractResolvableVideoId(track, uri)
+        val resolverBase = EchoPreferencesManager.instance.streamResolverBaseUrl.value.trim().trimEnd('/')
+        if (videoId != null && (resolverBase.startsWith("https://") || resolverBase.startsWith("http://"))) {
+            _isBuffering.value = true
+            resolveJob = scope.launch {
+                val resolvedUrl = resolveRemoteStreamUrl(resolverBase, videoId, isVideo)
+                if (requestId != playRequestSeq) return@launch
+                if (!resolvedUrl.isNullOrBlank()) {
+                    bridge.loadAndPlay(
+                        url = resolvedUrl,
+                        title = track.title,
+                        artist = track.artist,
+                        artworkUrl = track.artworkUrl,
+                        durationMs = track.durationMs,
+                        isVideo = isVideo
+                    )
+                } else {
+                    _isBuffering.value = false
+                    _isPlaying.value = false
+                    _playbackError.value = PlaybackErrorState(
+                        trackId = track.id,
+                        message = "Stream resolution failed on iOS",
+                        isNetworkError = true
+                    )
+                }
             }
-        } else {
-            _isPlaying.value = legacy.isPlaying.value
+            return
+        }
+
+        _isBuffering.value = false
+        _isPlaying.value = false
+        if (track.playbackSource == PlaybackSource.AUTHORIZED_ONLINE || uri.startsWith("graphene-stream://")) {
+            _playbackError.value = PlaybackErrorState(
+                trackId = track.id,
+                message = "Direct stream URL required on iOS",
+                isNetworkError = true
+            )
         }
     }
 
@@ -306,19 +456,20 @@ class IosGraphenePlaybackController(
     }
 
     override fun play() {
-        legacy.play()
+        withSuppressedLegacy { legacy.play() }
         IosMediaPlayerRegistry.bridge?.play()
         _isPlaying.value = true
     }
 
     override fun pause() {
-        legacy.pause()
+        withSuppressedLegacy { legacy.pause() }
         IosMediaPlayerRegistry.bridge?.pause()
         _isPlaying.value = false
     }
 
     override fun stop() {
-        legacy.stop()
+        resolveJob?.cancel()
+        withSuppressedLegacy { legacy.stop() }
         IosMediaPlayerRegistry.bridge?.stop()
         IosMediaPlayerRegistry.updateExpectedVideo(false)
         _isPlaying.value = false
@@ -329,7 +480,7 @@ class IosGraphenePlaybackController(
     override fun dismissAndStop() {
         _playbackError.value = null
         stop()
-        legacy.dismissAndStop()
+        withSuppressedLegacy { legacy.dismissAndStop() }
     }
 
     override fun togglePlayPause() {
@@ -339,7 +490,7 @@ class IosGraphenePlaybackController(
     override fun seekTo(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
         _positionMs.value = clamped
-        legacy.seekTo(clamped)
+        withSuppressedLegacy { legacy.seekTo(clamped) }
         IosMediaPlayerRegistry.bridge?.seekTo(clamped)
     }
 
@@ -370,12 +521,12 @@ class IosGraphenePlaybackController(
     }
 
     override fun toggleShuffle() {
-        legacy.toggleShuffle()
+        withSuppressedLegacy { legacy.toggleShuffle() }
         _isShuffleEnabled.value = legacy.isShuffle.value
     }
 
     override fun cycleRepeatMode() {
-        legacy.cycleRepeatMode()
+        withSuppressedLegacy { legacy.cycleRepeatMode() }
         _repeatMode.value = when (legacy.repeatMode.value) {
             1 -> RepeatModeState.ONE
             2 -> RepeatModeState.ALL
@@ -388,7 +539,7 @@ class IosGraphenePlaybackController(
     }
 
     override fun setPlaybackSpeed(speed: Float) {
-        legacy.setPlaybackSpeed(speed)
+        withSuppressedLegacy { legacy.setPlaybackSpeed(speed) }
         IosMediaPlayerRegistry.bridge?.setPlaybackRate(speed)
     }
 
@@ -451,5 +602,59 @@ class IosGraphenePlaybackController(
             message = message.ifBlank { "Playback error" },
             isNetworkError = true
         )
+    }
+
+    private suspend fun resolveRemoteStreamUrl(
+        baseUrl: String,
+        videoId: String,
+        preferVideo: Boolean
+    ): String? {
+        val resolveUrl = "$baseUrl/resolve?videoId=$videoId&video=${if (preferVideo) 1 else 0}"
+        val body = PlatformHttpClient.get(
+            url = resolveUrl,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "User-Agent" to "GrapheneZero/1.0"
+            )
+        ) ?: return null
+        val root = (runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject) ?: return null
+        val expiresAtMs = root["expiresAtMs"]?.jsonPrimitive?.longOrNull ?: 0L
+        if (expiresAtMs > 0L && expiresAtMs <= currentTimeMillis() + 5_000L) {
+            return null
+        }
+        val audioUrl = (root["audioUrl"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val videoUrl = (root["videoUrl"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val isMuxed = (root["isMuxed"] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull() ?: true
+        val chosen = when {
+            preferVideo && isMuxed && videoUrl.startsWith("http") -> videoUrl
+            audioUrl.startsWith("http") -> audioUrl
+            videoUrl.startsWith("http") -> videoUrl
+            else -> ""
+        }
+        return chosen.ifBlank { null }
+    }
+
+    private fun extractResolvableVideoId(track: TrackItem, uri: String): String? {
+        val parsed = parseGrapheneStreamUri(uri)
+        if (parsed != null) {
+            val (provider, rawId) = parsed
+            if (provider == ProviderSource.YOUTUBE_MUSIC || YOUTUBE_ID_REGEX.matches(rawId)) {
+                return rawId
+            }
+        }
+        val candidates = listOf(
+            track.id.removePrefix("youtube_music_").removePrefix("dl_youtube_music:"),
+            track.legacyTrackId.orEmpty().removePrefix("youtube_music_").removePrefix("dl_youtube_music:")
+        )
+        return candidates.firstOrNull { YOUTUBE_ID_REGEX.matches(it) }
+    }
+
+    private inline fun withSuppressedLegacy(block: () -> Unit) {
+        suppressNativeForwarding = true
+        try {
+            block()
+        } finally {
+            suppressNativeForwarding = false
+        }
     }
 }

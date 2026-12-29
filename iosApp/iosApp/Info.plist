@@ -55,6 +55,10 @@
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Select custom artwork for playlists, artists, and your profile.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save your Graphene-0 Wrapped recap poster to Photos.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

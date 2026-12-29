@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.interop.UIKitView
+import androidx.compose.ui.viewinterop.UIKitView
 import com.echo.musicplayer.player.IosMediaPlayerRegistry
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.UIKit.UIView

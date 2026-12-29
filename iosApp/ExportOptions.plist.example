@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Example ExportOptions.plist for macOS IPA export of Graphene-0:
+    1. Copy to ExportOptions.plist (do not commit personal Team IDs if private).
+    2. Replace <TEAM_ID> with your 10-character Apple Developer Team ID.
+    3. Set method to "development" (registered dev devices) or "ad-hoc" (sideload/Test devices).
+    4. Run on Mac:
+         xcodebuild -project iosApp/GrapheneZero.xcodeproj -scheme GrapheneZero -configuration Release -archivePath build/GrapheneZero.xcarchive archive
+         xcodebuild -exportArchive -archivePath build/GrapheneZero.xcarchive -exportPath build/ipa -exportOptionsPlist iosApp/ExportOptions.plist
+-->
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>ad-hoc</string>
+	<key>teamID</key>
+	<string>&lt;TEAM_ID&gt;</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>compileBitcode</key>
+	<false/>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>destination</key>
+	<string>export</string>
+</dict>
+</plist>

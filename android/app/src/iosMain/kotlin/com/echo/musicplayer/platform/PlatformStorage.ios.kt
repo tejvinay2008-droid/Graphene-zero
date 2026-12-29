@@ -8,6 +8,7 @@ import platform.Foundation.NSData
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
+import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
@@ -273,10 +274,10 @@ actual object PlatformStorage {
         for (entry in entries) {
             val name = entry as? String ?: continue
             val attrs = fileManager.attributesOfItemAtPath("$dir/$name", error = null)
-            val sizeNum = attrs?.get(NSFileSize) as? Number
+            val sizeNum = attrs?.get(NSFileSize) as? NSNumber
             if (sizeNum != null) {
                 count++
-                totalBytes += sizeNum.toLong()
+                totalBytes += sizeNum.longLongValue
             }
         }
         return count to (totalBytes / (1024f * 1024f))
@@ -314,5 +315,53 @@ actual object PlatformStorage {
         if (fileManager.fileExistsAtPath(path)) {
             fileManager.removeItemAtPath(path, error = null)
         }
+    }
+
+    internal fun exportAppStringEntries(excludedKeys: Set<String>): Map<String, String> {
+        val raw = defaults.dictionaryRepresentation()
+        val result = linkedMapOf<String, String>()
+        for ((k, v) in raw) {
+            val key = k as? String ?: continue
+            val value = v as? String ?: continue
+            if (!isBackupSafeAppKey(key, excludedKeys)) continue
+            result[key] = value
+        }
+        return result
+    }
+
+    internal fun exportLyricsMap(): Map<String, String> {
+        val dir = lyricsDir()
+        val entries = fileManager.contentsOfDirectoryAtPath(dir, error = null) ?: return emptyMap()
+        val result = linkedMapOf<String, String>()
+        for (entry in entries) {
+            val name = entry as? String ?: continue
+            if (!name.endsWith(".json")) continue
+            val content = NSData.dataWithContentsOfFile("$dir/$name")?.toByteArray()?.decodeToString()
+            if (!content.isNullOrBlank()) {
+                result[name.removeSuffix(".json")] = content
+            }
+        }
+        return result
+    }
+
+    internal fun importAppStringEntries(entries: Map<String, String>, excludedKeys: Set<String>): Int {
+        var applied = 0
+        for ((key, value) in entries) {
+            if (!isBackupSafeAppKey(key, excludedKeys)) continue
+            defaults.setObject(value, forKey = key)
+            applied++
+        }
+        return applied
+    }
+
+    private fun isBackupSafeAppKey(key: String, excludedKeys: Set<String>): Boolean {
+        if (key in excludedKeys) return false
+        val lower = key.lowercase()
+        if (lower.contains("cookie") || lower.contains("token") || lower.contains("secret") || lower.contains("password")) {
+            return false
+        }
+        return key.startsWith("echo_") ||
+            key.startsWith("graphene_") ||
+            key.startsWith("ios_eq_")
     }
 }

@@ -58,7 +58,7 @@ object IosGrapheneContainer {
             override suspend fun runAutoSaveNow(): BackupActionResult {
                 return BackupActionResult(
                     success = true,
-                    message = "Saved snapshot in iOS Documents storage."
+                    message = "Auto-Save preferences synced for iOS Documents storage."
                 )
             }
         }

@@ -10,6 +10,7 @@ import org.jetbrains.compose.resources.decodeToImageBitmap
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
+import platform.Foundation.NSNumber
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSRecursiveLock
 import platform.Foundation.dataWithContentsOfFile
@@ -110,10 +111,10 @@ actual object PlatformArtworkCache {
         for (entry in entries) {
             val name = entry as? String ?: continue
             val attrs = fileManager.attributesOfItemAtPath("$dir/$name", error = null)
-            val sizeNum = attrs?.get(NSFileSize) as? Number
+            val sizeNum = attrs?.get(NSFileSize) as? NSNumber
             if (sizeNum != null) {
                 count++
-                totalBytes += sizeNum.toLong()
+                totalBytes += sizeNum.longLongValue
             }
         }
         return count to (totalBytes / (1024f * 1024f))
